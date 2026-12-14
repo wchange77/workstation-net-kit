@@ -7,8 +7,8 @@ Features:
     prevents launching duplicate widget processes; reuses the live instance URL.
   - Compact standalone window launch (`--app`) via Chromium/Edge/Brave `--app=` mode
     with graceful fallback to default browser (`--open`).
-  - Read-only and secret-safe: strips controller secrets, proxy credentials, and
-    fuse confirm tokens before sending any JSON to the browser.
+  - Local setup and device recovery require a session. Do not forward secrets,
+    private service output or recovery snapshots to the browser.
 
 Usage:
   wnk-ui.py [--port 8788] [--config FILE] [--state-dir DIR] [--open] [--app]
@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import importlib.util
 import json
+import math
 import os
 import platform
 import secrets
@@ -26,6 +28,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -46,6 +49,25 @@ STATIC_ALLOWLIST: dict[str, tuple[str, str]] = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/ward.svg": ("ward.svg", "image/svg+xml"),
+    "/coast.webp": ("coast.webp", "image/webp"),
+    "/ward-state.js": ("ward-state.js", "application/javascript; charset=utf-8"),
+    "/ward-text.js": ("ward-text.js", "application/javascript; charset=utf-8"),
+    "/ward-evidence.js": ("ward-evidence.js", "application/javascript; charset=utf-8"),
+    "/ward-motion.css": ("ward-motion.css", "text/css; charset=utf-8"),
+    "/ward-fleet.css": ("ward-fleet.css", "text/css; charset=utf-8"),
+    "/ward-inside.css": ("ward-inside.css", "text/css; charset=utf-8"),
+    "/ward-fleet.js": ("ward-fleet.js", "application/javascript; charset=utf-8"),
+    "/ward-pilot.js": ("ward-pilot.js", "application/javascript; charset=utf-8"),
+    "/rowan.k2d": ("rowan.k2d", "application/octet-stream"),
+    "/rowan-pin.webp": ("rowan-pin.webp", "image/webp"),
+    "/ward-actions.png": ("ward-actions.png", "image/png"),
+    "/ward-clips.js": ("ward-clips.js", "application/javascript; charset=utf-8"),
+    "/ward-motion.js": ("ward-motion.js", "application/javascript; charset=utf-8"),
+    "/ward-mesh.js": ("ward-mesh.js", "application/javascript; charset=utf-8"),
+    "/ward-paint.js": ("ward-paint.js", "application/javascript; charset=utf-8"),
+    "/ward-scene.js": ("ward-scene.js", "application/javascript; charset=utf-8"),
+    "/ward-controls.js": ("ward-controls.js", "application/javascript; charset=utf-8"),
 }
 
 
@@ -84,6 +106,11 @@ def _probe_existing_health(url: str, timeout: float = 1.5) -> bool:
             return bool(resp.status == 200 and data.get("ok") and data.get("service") == "wnk-ui")
     except Exception:
         return False
+
+
+def profile_id(config_path, state_dir, fleet_path):
+    paths = [os.path.normcase(str(Path(p).expanduser().resolve())) for p in (config_path, state_dir, fleet_path)]
+    return hashlib.sha256(json.dumps(paths).encode()).hexdigest()
 
 
 class SingleInstanceLock:
@@ -131,13 +158,14 @@ class SingleInstanceLock:
             return info
         return None
 
-    def write_metadata(self, port: int, url: str) -> None:
+    def write_metadata(self, port: int, url: str, profile: str = "") -> None:
         if not self.locked:
             return
         payload = {
             "pid": os.getpid(),
             "port": int(port),
             "url": url,
+            "profile": profile,
             "started_at": int(time.time()),
         }
         tmp = self.lock_dir / f"ui-instance.{os.getpid()}.tmp"
@@ -233,24 +261,34 @@ def open_widget_window(url: str, prefer_app: bool = False) -> str:
 
 
 def read_fuse_summary(state_dir: str) -> dict:
-    """Read net-fuse status without EVER exposing the confirm token to browser clients."""
+    """Read only public recovery state, never exception text or confirmation data."""
     state_f = Path(state_dir).expanduser() / "fuse.json"
-    if not state_f.is_file():
-        return {"status": "idle", "remaining_sec": 0, "reason": None, "errors": []}
+    base = {"remaining_sec": 0, "reason": None, "errors": []}
+    damaged = {**base, "status": "corrupted"}
     try:
         st = json.loads(state_f.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {**base, "status": "idle"}
     except (OSError, ValueError):
-        return {"status": "corrupted", "remaining_sec": 0, "reason": "fuse.json unreadable", "errors": []}
-    status = str(st.get("status") or "idle")
-    deadline = float(st.get("deadline") or 0)
-    rem = max(0, int(round(deadline - time.time()))) if status == "armed" else 0
-    return {
-        "status": status,
-        "remaining_sec": rem,
-        "fuse_secs": st.get("fuse_secs"),
-        "reason": st.get("reason"),
-        "errors": list(st.get("errors") or [])[:5],
-    }
+        return damaged
+    if not isinstance(st, dict) or st.get("status") not in ("idle", "armed", "confirmed", "rolled_back", "rollback_failed"):
+        return damaged
+    base["status"] = st["status"]
+    if st["status"] == "armed":
+        deadline = st.get("deadline")
+        if type(deadline) not in (float, int) or not 0 < deadline < 253402300800:
+            return damaged
+        base["remaining_sec"] = max(0, math.ceil(deadline - time.time()))
+    duration = st.get("fuse_secs")
+    if type(duration) in (float, int) and 0 < duration < 253402300800:
+        base["fuse_secs"] = duration
+    return base
+
+
+def _config_revision(path: Path) -> str:
+    info = path.stat()
+    stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return hashlib.sha256(repr(stamp).encode()).hexdigest()
 
 
 def read_peers_summary(cfg: dict) -> dict:
@@ -275,34 +313,44 @@ def read_peers_summary(cfg: dict) -> dict:
     }
 
 
+presentation = _load_sibling("wnk_presentation", "wnk-presentation.py")
+
+
 def build_status_payload(config_path: str, state_dir: str, live: bool = False) -> dict:
     cfg_p = Path(config_path).expanduser()
-    fuse = read_fuse_summary(state_dir)
     if not cfg_p.is_file():
-        return {
+        payload = {
             "configured": False,
             "config_path": str(cfg_p),
             "platform": platform.system().lower(),
             "host": socket.gethostname(),
             "timestamp": int(time.time()),
-            "fuse": fuse,
+            "fuse": read_fuse_summary(state_dir),
             "mesh": {"enabled": False, "count": 0, "peers": []},
             "report": None,
         }
+        payload["presentation"] = presentation.build_presentation(payload)
+        return payload
+    revision = _config_revision(cfg_p)
     cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
     verify_mod = _load_sibling("wnk_verify", "wnk-verify.py")
     report = verify_mod.run_verify(cfg, offline=not live, live=live)
-    return {
+    if revision != _config_revision(cfg_p):
+        raise ValueError("settings changed during check")
+    payload = {
+        "config_revision": revision,
         "configured": True,
         "config_path": str(cfg_p),
         "platform": platform.system().lower(),
         "host": socket.gethostname(),
         "timestamp": int(time.time()),
         "machine_config": _sanitize_cfg(cfg),
-        "fuse": fuse,
+        "fuse": read_fuse_summary(state_dir),
         "mesh": read_peers_summary(cfg),
         "report": report,
     }
+    payload["presentation"] = presentation.build_presentation(payload)
+    return payload
 
 
 def build_preview_payload(config_path: str, target: str) -> dict:
@@ -345,6 +393,12 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
 
     class WnkUIHandler(BaseHTTPRequestHandler):
         server_version = "wnk-ui/2.1"
+        timeout = 5  # bound header/body reads, including incomplete loopback requests
+        # One handler class per server, shared by that server's request threads.
+        setup_lock = threading.Lock()
+        fleet_lock = threading.Lock()
+        fleet = None
+        fleet_path = os.environ.get("WNK_FLEET") or Path(config_path).expanduser().with_name("fleet.json")
 
         def log_message(self, fmt: str, *args) -> None:
             if os.environ.get("WNK_UI_VERBOSE") == "1":
@@ -368,25 +422,70 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self._send_bytes(status, "application/json; charset=utf-8", raw)
 
-        def _check_csrf_and_origin(self) -> bool:
+        def _loopback_origin(self) -> bool:
             host = (self.headers.get("Host") or "").strip().lower()
-            if not (host.startswith("127.0.0.1:") or host.startswith("localhost:") or host in ("127.0.0.1", "localhost")):
-                return False
+            port = self.server.server_port
+            suffix = "" if port == 80 else f":{port}"
             origin = (self.headers.get("Origin") or "").strip().lower()
-            if origin and not (origin.startswith("http://127.0.0.1:") or origin.startswith("http://localhost:")):
-                return False
+            return (host in {"127.0.0.1" + suffix, "localhost" + suffix}
+                    and (not origin or origin == "http://" + host))
+
+        def _check_csrf_and_origin(self) -> bool:
             tok = (self.headers.get("X-WNK-Token") or "").strip()
-            return bool(tok and secrets.compare_digest(tok, csrf_token))
+            return self._loopback_origin() and tok.isascii() and secrets.compare_digest(tok, csrf_token)
+
+        def _fleet_request(self, path, body=None):
+            if not self._check_csrf_and_origin():
+                self._send_json(403, {"ok": False, "error": "session required"})
+                return
+            if not self.fleet_lock.acquire(blocking=False):
+                self._send_json(409, {"ok": False, "error": "busy"})
+                return
+            try:
+                # Optional: a missing device tool must not break the local dashboard.
+                module = _load_sibling("wnk_fleet_control", "wnk-fleet-control.py")
+                if self.fleet is None:
+                    type(self).fleet = module.Fleet(config_path, state_dir, self.fleet_path)
+                fleet = self.fleet
+                actions = {"/api/fleet/add": fleet.add, "/api/fleet/pair": fleet.pair,
+                           "/api/fleet/access": fleet.access, "/api/fleet/repair": fleet.repair}
+                try:
+                    if path == "/api/fleet" and body is None:
+                        result = fleet.snapshot()
+                    elif path == "/api/fleet/repair" and body is not None:
+                        with self.setup_lock:
+                            result = fleet.repair(body)
+                    elif path in actions and body is not None:
+                        result = actions[path](body)
+                    else:
+                        self._send_json(404, {"ok": False, "error": "not found"})
+                        return
+                except module.Conflict:
+                    self._send_json(409, {"ok": False, "error": "changed"})
+                    return
+                except ValueError:
+                    self._send_json(400, {"ok": False, "error": "invalid input"})
+                    return
+            except Exception:
+                self._send_json(503, {"ok": False, "error": "unavailable"})
+                return
+            finally:
+                self.fleet_lock.release()
+            self._send_json(200, {"ok": True, **result})
 
         def do_GET(self) -> None:
+            if not self._loopback_origin():
+                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "invalid local origin"})
+                return
             parsed = urllib.parse.urlsplit(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
 
             if path in STATIC_ALLOWLIST:
                 fn, ctype = STATIC_ALLOWLIST[path]
-                asset = (ui_dir / fn).resolve()
-                if not asset.is_file() or ui_dir.resolve() not in asset.parents:
+                base = REPO_ROOT / "widgets" if path == "/ward-actions.png" else ui_dir
+                asset = (base / fn).resolve()
+                if not asset.is_file() or base.resolve() not in asset.parents:
                     self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "UI asset missing"})
                     return
                 self._send_bytes(HTTPStatus.OK, ctype, asset.read_bytes())
@@ -403,12 +502,30 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
                 self._send_json(HTTPStatus.OK, {"ok": True, "csrf_token": csrf_token})
                 return
 
+            if path == "/api/fleet":
+                self._fleet_request(path)
+                return
+
+            if path == "/api/setup/plan":
+                if not self._check_csrf_and_origin():
+                    self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "session required"})
+                    return
+                try:
+                    with self.setup_lock:
+                        env_mod = _load_sibling("wnk_env", "wnk-env.py")
+                        plan = env_mod.setup_file_plan(Path(config_path))
+                except (OSError, ValueError):
+                    self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "plan unavailable"})
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, **plan})
+                return
+
             if path == "/api/doctor":
                 try:
                     env_mod = _load_sibling("wnk_env", "wnk-env.py")
                     payload = env_mod.run_doctor(Path(config_path))
-                except Exception as exc:
-                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "doctor unavailable"})
                     return
                 self._send_json(HTTPStatus.OK, payload)
                 return
@@ -417,8 +534,12 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
                 live = qs.get("live", ["0"])[0] in ("1", "true", "yes")
                 try:
                     payload = build_status_payload(config_path, state_dir, live=live)
-                except Exception as exc:
-                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception:
+                    # A failed health check must not hide an armed or failed recovery.
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {
+                        "ok": False, "error": "status unavailable",
+                        "timestamp": int(time.time()), "fuse": read_fuse_summary(state_dir),
+                    })
                     return
                 self._send_json(HTTPStatus.OK, payload)
                 return
@@ -427,11 +548,11 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
                 target = qs.get("target", ["mihomo"])[0]
                 try:
                     payload = build_preview_payload(config_path, target)
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid preview"})
                     return
-                except Exception as exc:
-                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "preview unavailable"})
                     return
                 self._send_json(HTTPStatus.OK, payload)
                 return
@@ -441,19 +562,33 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
         def do_POST(self) -> None:
             parsed = urllib.parse.urlsplit(self.path)
             path = parsed.path
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                length = 0
+            bounded = 0 < length <= 65536
             if not self._check_csrf_and_origin():
+                # A Windows close with an unread request body can discard the 403.
+                if bounded:
+                    try:
+                        self.rfile.read(length)
+                    except OSError:
+                        return
                 self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "CSRF or origin check failed"})
                 return
             try:
-                length = int(self.headers.get("Content-Length") or "0")
-                if length <= 0 or length > 65536:
+                if not bounded:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid JSON body size"})
                     return
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
                 if not isinstance(body, dict):
                     raise ValueError("JSON body must be an object")
-            except (ValueError, UnicodeDecodeError) as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Bad request: {exc}"})
+            except (ValueError, RecursionError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Invalid setup request"})
+                return
+
+            if path.startswith("/api/fleet/"):
+                self._fleet_request(path, body)
                 return
 
             env_mod = _load_sibling("wnk_env", "wnk-env.py")
@@ -461,26 +596,36 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
                 comp = str(body.get("component") or "").strip().lower()
                 dry = bool(body.get("dry_run", False))
                 try:
-                    res = env_mod.run_install(comp, dry_run=dry, config_path=Path(config_path))
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                    if comp == "init" and not dry:
+                        with self.setup_lock:
+                            res = env_mod.run_install(comp, config_path=Path(config_path))
+                    else:
+                        res = env_mod.run_install(comp, dry_run=dry, config_path=Path(config_path))
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid component"})
                     return
-                except Exception as exc:
-                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                except Exception:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "install unavailable"})
                     return
-                self._send_json(HTTPStatus.OK, res)
+                self._send_json(HTTPStatus.OK, {"ok": res.get("ok") is True, "dry_run": dry})
                 return
 
             if path == "/api/setup/vps":
                 try:
-                    res = env_mod.save_local_vps_nodes(body, config_path=Path(config_path))
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                    if not isinstance(body.get("revision"), str):
+                        raise env_mod.SetupChanged()
+                    with self.setup_lock:
+                        res = env_mod.save_local_vps_nodes(body, config_path=Path(config_path))
+                except env_mod.SetupChanged:
+                    self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "review required"})
                     return
-                except Exception as exc:
-                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+                except (TypeError, ValueError):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid settings"})
                     return
-                self._send_json(HTTPStatus.OK, res)
+                except Exception:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "save not confirmed"})
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "node_count": res["node_count"]})
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
@@ -499,36 +644,62 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Compact loopback anime mini-widget server for workstation-net-kit.")
     ap.add_argument("--port", type=int, default=8788, help="Loopback port on 127.0.0.1 (default: 8788)")
     ap.add_argument("--config", default=os.environ.get("WNK_CONFIG") or DEFAULT_CONFIG, help="Path to machine.json")
+    ap.add_argument("--fleet", help="Optional fleet.json path (defaults to WNK_FLEET or beside machine.json)")
     ap.add_argument("--state-dir", default=DEFAULT_STATE, help="Path to net-fuse state directory")
     ap.add_argument("--lock-dir", default=DEFAULT_CACHE, help="Directory for single-instance lock file")
     ap.add_argument("--allow-multiple", action="store_true", help="Bypass single-instance lock (for tests/demos only)")
+    ap.add_argument("--exit-on-eof", action="store_true", help="Close an app-owned server when its parent closes stdin")
+    ap.add_argument("--embedded", action="store_true", help="Serve the native widget on an owner-bound loopback port")
     ap.add_argument("--open", dest="open_browser", action="store_true", help="Open widget in browser automatically")
     ap.add_argument("--app", dest="app_window", action="store_true", help="Open widget in compact frameless --app popup window when Chromium/Edge/Brave is available")
-    ap.add_argument("--open-setup", dest="open_setup", action="store_true", help="Open directly with the local environment & VPS setup drawer expanded")
+    section = ap.add_mutually_exclusive_group()
+    section.add_argument("--open-setup", action="store_const", dest="section", const="#setup", help="Open the local setup drawer")
+    section.add_argument("--open-looks", action="store_const", dest="section", const="#looks", help="Open appearance settings")
+    section.add_argument("--open-fleet", action="store_const", dest="section", const="#fleet", help="Open devices and emergency recovery")
     args = ap.parse_args(argv)
+    if args.embedded:
+        if args.app_window or args.open_browser or args.section or args.allow_multiple:
+            ap.error("--embedded is only for an in-window view")
+        args.port = 0
+        args.exit_on_eof = True
 
     if not (0 <= args.port <= 65535):
         print(f"error: invalid port {args.port}", file=sys.stderr)
         return 2
 
+    args.fleet = args.fleet or os.environ.get("WNK_FLEET") or Path(args.config).expanduser().with_name("fleet.json")
+    profile = profile_id(args.config, args.state_dir, args.fleet)
     lock: SingleInstanceLock | None = None
-    if not args.allow_multiple:
+    # The native instance already owns its window. Its child must never
+    # attach to a pre-existing stand-alone browser or share its registry.
+    if not args.embedded and not args.allow_multiple:
         lock = SingleInstanceLock(Path(args.lock_dir))
         acquired, existing = lock.acquire()
         if not acquired:
             if existing and existing.get("url"):
+                if ((args.section == "#fleet" or existing.get("profile"))
+                        and (not existing.get("alive") or existing.get("profile") != profile)):
+                    print("[wnk-ui] Another profile is active; reopen with its configuration or use a separate lock directory.",
+                          file=sys.stderr)
+                    return 1
                 url = existing["url"]
                 status = "alive" if existing.get("alive") else "locked"
                 print(f"[wnk-ui] Single-instance active (PID {existing.get('pid', '?')}, {status}) at {url}")
                 if args.open_browser or args.app_window:
-                    target_url = f"{url}#setup" if args.open_setup else url
+                    target_url = url + (args.section or "")
                     open_widget_window(target_url, prefer_app=args.app_window)
                 return 0
             print("[wnk-ui] Another wnk-ui instance already holds the single-instance lock.", file=sys.stderr)
             return 1
 
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.config, args.state_dir))
+        handler = make_handler(args.config, args.state_dir)
+        handler.fleet_path = args.fleet
+        if args.embedded:
+            handler.timeout = 10
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
+        if args.embedded:
+            server.daemon_threads = False  # Finish accepted requests before disposing the server.
     except OSError as exc:
         if lock is not None:
             lock.release()
@@ -538,14 +709,26 @@ def main(argv: list[str] | None = None) -> int:
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
     if lock is not None:
-        lock.write_metadata(actual_port, url)
+        lock.write_metadata(actual_port, url, profile)
 
-    print(f"[wnk-ui] Compact widget ready on {url} (single-instance, loopback-only, read-only, Ctrl+C to stop)")
+    if args.embedded:
+        print(f"WNK-EMBED/1 {os.getpid()} {actual_port}", flush=True)
+    else:
+        print(f"[wnk-ui] Compact widget ready on {url} (loopback-only, setup requires confirmation, Ctrl+C to stop)")
     if args.open_browser or args.app_window:
-        target_url = f"{url}#setup" if args.open_setup else url
+        target_url = url + (args.section or "")
         open_widget_window(target_url, prefer_app=args.app_window)
+    if args.exit_on_eof:
+        def follow_owner():
+            try:
+                while os.read(sys.stdin.fileno(), 1):
+                    pass
+            finally:
+                server.shutdown()
+
+        threading.Thread(target=follow_owner, daemon=True).start()
     try:
-        server.serve_forever()
+        server.serve_forever(poll_interval=0.15 if args.embedded else 0.5)
     except KeyboardInterrupt:
         print("\n[wnk-ui] Shutting down cleanly.")
     finally:
