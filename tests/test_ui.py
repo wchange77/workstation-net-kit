@@ -111,7 +111,9 @@ class TestWnkUI(unittest.TestCase):
                                     ("/ward-text.js", "application/javascript"),
                                     ("/ward-fleet.css", "text/css"),
                                     ("/ward-inside.css", "text/css"),
+                                    ("/ward-agent.css", "text/css"),
                                     ("/ward-fleet.js", "application/javascript"),
+                                    ("/ward-agent.js", "application/javascript"),
                                     ("/ward-pilot.js", "application/javascript"),
                                     ("/rowan.k2d", "application/octet-stream"),
                                     ("/rowan-pin.webp", "image/webp"),
@@ -149,6 +151,7 @@ class TestWnkUI(unittest.TestCase):
                             self.assertIn('id="drawer-preview"', body)
                             self.assertIn('id="looks"', body)
                             self.assertIn('id="view-fleet"', body)
+                            self.assertIn('id="agent-setup"', body)
                             self.assertIn('id="pilot-touch"', body)
                             self.assertNotIn("FleetRehearsal", body)
                             self.assertLess(body.index('/ward-state.js'), body.index('/ward-controls.js'))

@@ -80,7 +80,7 @@ const WardText = (() => {
     preset:["整套外观","Preset"], custom:["自定义","Custom"],
     routeStyle:["暖纸巡线","Cindy Route"], gridStyle:["经典仪表","Classic Panels"],
     ledgerStyle:["暖砂清单","Warm Ledger"], focusStyle:["炭黑专注","Dark Focus"],
-    details:["查看明细","View details"], continueSetup:["继续配置","Continue setup"],
+    details:["查看明细","View details"], continueSetup:["对话配置向导","Guided setup"],
     review:["查看脱敏预览","Review redacted preview"],
     previewing:["正在预览","Preview"], currentStyle:["当前搭配","Current"],
     lookSaved:["已记住这套搭配，其他款式不变","Look saved. Other styles unchanged."],

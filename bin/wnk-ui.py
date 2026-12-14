@@ -58,7 +58,9 @@ STATIC_ALLOWLIST: dict[str, tuple[str, str]] = {
     "/ward-motion.css": ("ward-motion.css", "text/css; charset=utf-8"),
     "/ward-fleet.css": ("ward-fleet.css", "text/css; charset=utf-8"),
     "/ward-inside.css": ("ward-inside.css", "text/css; charset=utf-8"),
+    "/ward-agent.css": ("ward-agent.css", "text/css; charset=utf-8"),
     "/ward-fleet.js": ("ward-fleet.js", "application/javascript; charset=utf-8"),
+    "/ward-agent.js": ("ward-agent.js", "application/javascript; charset=utf-8"),
     "/ward-pilot.js": ("ward-pilot.js", "application/javascript; charset=utf-8"),
     "/rowan.k2d": ("rowan.k2d", "application/octet-stream"),
     "/rowan-pin.webp": ("rowan-pin.webp", "image/webp"),
@@ -409,6 +411,7 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
         # One handler class per server, shared by that server's request threads.
         setup_lock = threading.Lock()
         fleet_lock = threading.Lock()
+        ui_fuse_handles: dict[str, tuple[str, float]] = {}
         fleet = None
         fleet_path = os.environ.get("WNK_FLEET") or Path(config_path).expanduser().with_name("fleet.json")
 
@@ -542,6 +545,16 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
                 self._send_json(HTTPStatus.OK, payload)
                 return
 
+            if path == "/api/agent/inspect":
+                try:
+                    agent_mod = _load_sibling("wnk_setup_agent", "wnk-setup-agent.py")
+                    payload = agent_mod.inspect_environment(Path(config_path), Path(state_dir))
+                except Exception:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "agent unavailable"})
+                    return
+                self._send_json(HTTPStatus.OK, payload)
+                return
+
             if path == "/api/status":
                 live = qs.get("live", ["0"])[0] in ("1", "true", "yes")
                 try:
@@ -639,6 +652,112 @@ def make_handler(config_path: str, state_dir: str, ui_dir: Path = UI_DIR):
                     return
                 self._send_json(HTTPStatus.OK, {"ok": True, "node_count": res["node_count"]})
                 return
+
+            if path.startswith("/api/agent/"):
+                agent_mod = _load_sibling("wnk_setup_agent", "wnk-setup-agent.py")
+                if path == "/api/agent/parse":
+                    raw_text = body.get("text")
+                    draft = body.get("draft") if isinstance(body.get("draft"), dict) else None
+                    if not isinstance(raw_text, str):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid input"})
+                        return
+                    try:
+                        parsed = agent_mod.parse_node_input(raw_text, draft=draft, include_internal=False)
+                    except Exception:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "parse failed"})
+                        return
+                    self._send_json(HTTPStatus.OK, {"ok": True, **parsed})
+                    return
+
+                if path == "/api/agent/save":
+                    try:
+                        if not isinstance(body.get("revision"), str):
+                            raise env_mod.SetupChanged()
+                        with self.setup_lock:
+                            res = agent_mod.save_agent_setup(body, config_path=Path(config_path))
+                    except env_mod.SetupChanged:
+                        self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "review required"})
+                        return
+                    except (TypeError, ValueError):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid settings"})
+                        return
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "save not confirmed"})
+                        return
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                if path == "/api/agent/install-mihomo":
+                    try:
+                        with self.setup_lock:
+                            res = agent_mod.install_mihomo_official(Path(config_path))
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "install unavailable"})
+                        return
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                if path == "/api/agent/deploy":
+                    try:
+                        with self.setup_lock:
+                            res = agent_mod.deploy_and_start_mihomo(Path(config_path), Path(state_dir))
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "deploy unavailable"})
+                        return
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                if path == "/api/agent/apply":
+                    fuse_secs = body.get("fuse_secs", 60)
+                    if type(fuse_secs) not in (int, float) or not (20 <= fuse_secs <= 120):
+                        fuse_secs = 60
+                    try:
+                        with self.setup_lock:
+                            now_m = time.monotonic()
+                            for k in [k for k, (_, exp) in self.ui_fuse_handles.items() if exp <= now_m]:
+                                self.ui_fuse_handles.pop(k, None)
+                            res, secret_pair = agent_mod.apply_proxy_from_ui(Path(config_path), Path(state_dir), fuse_secs=int(fuse_secs))
+                            if res.get("ok") and secret_pair:
+                                handle = secrets.token_urlsafe(18)
+                                self.ui_fuse_handles[handle] = (secret_pair[0], now_m + int(fuse_secs) + 30)
+                                res = {**res, "confirm_handle": handle}
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "apply unavailable"})
+                        return
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                if path == "/api/agent/confirm":
+                    handle = body.get("confirm_handle")
+                    if not isinstance(handle, str) or not handle:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid handle"})
+                        return
+                    try:
+                        with self.setup_lock:
+                            entry = self.ui_fuse_handles.get(handle)
+                            if not entry or time.monotonic() >= entry[1]:
+                                self.ui_fuse_handles.pop(handle, None)
+                                self._send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "expired"})
+                                return
+                            res = agent_mod.confirm_proxy_from_ui(Path(config_path), Path(state_dir), entry[0])
+                            if res.get("ok") or res.get("reason") != "blocked":
+                                self.ui_fuse_handles.pop(handle, None)
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "confirm unavailable"})
+                        return
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                if path == "/api/agent/rollback":
+                    try:
+                        with self.setup_lock:
+                            self.ui_fuse_handles.clear()
+                            res = agent_mod.rollback_proxy_from_ui(Path(state_dir))
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "rollback unavailable"})
+                        return
+                    self._send_json(HTTPStatus.OK, res)
+                    return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
 

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/ward-motion.css" />
   <link rel="stylesheet" href="/ward-fleet.css" />
   <link rel="stylesheet" href="/ward-inside.css" />
+  <link rel="stylesheet" href="/ward-agent.css" />
 </head>
 <body>
   <img id="pin-layer" hidden alt="" src="/rowan-pin.webp" />
@@ -186,6 +187,39 @@
           </div>
         </section>
         <section id="view-setup" hidden>
+          <section id="agent-setup" class="agent-shell" aria-label="Conversational setup assistant">
+            <header class="agent-head">
+              <div class="agent-id">
+                <span class="agent-avatar" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6-5.6-1.9 5.6-1.9Z"/>
+                  </svg>
+                </span>
+                <span id="agent-name" class="agent-name">巡线助手</span>
+                <span id="agent-badge" class="agent-badge">本地引擎 · 无需 API</span>
+              </div>
+              <div class="agent-head-actions">
+                <button type="button" id="agent-reset" class="agent-head-btn">重来</button>
+                <button type="button" id="agent-toggle-manual" class="agent-head-btn">高级表单</button>
+              </div>
+            </header>
+            <div id="agent-rail" class="agent-rail" aria-label="Setup progress"></div>
+            <div id="agent-stream" class="agent-stream" aria-live="polite"></div>
+            <div class="agent-composer-wrap">
+              <div class="agent-composer">
+                <textarea id="agent-input" class="agent-input" rows="2" autocomplete="off" spellcheck="false" placeholder="粘贴节点链接（hy2/vless/ss/trojan）、配置文本，或直接告诉我你想做什么…"></textarea>
+                <button type="button" id="agent-send" class="agent-send" data-busy="false" aria-label="发送消息">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14M13 6l6 6-6 6"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="agent-footnote">
+                <span id="agent-foot-left">凭据仅保存在本机 0600 文件，绝不上传。</span>
+              </div>
+            </div>
+          </section>
+
           <details id="empty-onboarding" class="onboard-strip" hidden>
             <summary data-i18n="bootstrap">首次使用，查看初始化步骤</summary>
               <p class="onboard-desc" data-i18n="emptyDesc">本机尚未生成 machine.json，先运行任一条只读预览引导：</p>
@@ -320,6 +354,7 @@
   <script src="/ward-motion.js"></script>
   <script src="/ward-controls.js"></script>
   <script src="/ward-fleet.js"></script>
+  <script src="/ward-agent.js"></script>
   <script src="/app.js"></script>
   <script src="/ward-mesh.js"></script>
   <script src="/ward-paint.js"></script>

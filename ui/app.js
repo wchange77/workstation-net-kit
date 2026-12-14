@@ -57,6 +57,21 @@
   const refreshReading = WardControls.readings(t, showView, checks);
   const devices = typeof WardFleet === "undefined" ? null : WardFleet.attach(ensureCsrf, revalidateStatus);
   if (!devices) document.querySelector('[data-view="fleet"]').remove();
+  const agent = typeof WardAgent === "undefined" ? null : WardAgent.attach({
+    ensureCsrf,
+    showView,
+    onSaved: () => {
+      proof = null;
+      previewLoaded = false;
+      fetchDoctor();
+      revalidateStatus();
+    },
+    openPreview: (target) => {
+      showView("inspect");
+      $("drawer-preview").open = true;
+      loadPreview(target || "shell-env");
+    },
+  });
   const artwork = $("scene-image");
   function checkArtwork() {
     if (artwork.complete && !artwork.naturalWidth) artwork.hidden = true;
@@ -83,6 +98,7 @@
     if (name==="setup") {
       if ($("drawer-setup").open) fetchDoctor();
       else $("drawer-setup").open=true;
+      agent?.enter();
     }
     if (name==="inspect") $("drawer-matrix").open=true;
     devices?.enter(name==="fleet");
@@ -99,6 +115,7 @@
     looks.sync();
     fields.sync();
     devices?.draw();
+    agent?.syncLang();
     if (lastStatus || fetchError) renderStatus();
     renderEvents();
     if (lastDoctor && !writing) renderDoctor(lastDoctor);

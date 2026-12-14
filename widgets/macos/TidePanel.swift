@@ -477,7 +477,7 @@ extension WardRootView {
                 .buttonStyle(TidePress(28, 28, .icon)).accessibilityLabel("收起为灵动岛").help("收起为灵动岛")
         }.padding(.horizontal, 14)
             .contextMenu {
-                Button("配置向导") { store.openInside(.setup) }.disabled(busy)
+                Button("对话配置向导") { store.openInside(.setup) }.disabled(busy)
                 windowOptions
             }
     }
