@@ -1,4 +1,4 @@
-// WardWidget.cs — Zero-dependency native Windows system-tray & interactive desktop pet widget
+// WardWidget.cs — Native Windows system-tray & interactive desktop pet widget
 // for workstation-net-kit. Written in C# 5 for built-in .NET Framework 4.x csc.exe (Windows 10/11).
 //
 // Features & safeguards:
@@ -15,15 +15,20 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -32,6 +37,7 @@ using WpfBrush = System.Windows.Media.Brush;
 using WpfColor = System.Windows.Media.Color;
 using WpfPath = System.Windows.Shapes.Path;
 using WpfPoint = System.Windows.Point;
+using WpfImage = System.Windows.Controls.Image;
 using WpfSize = System.Windows.Size;
 
 namespace WorkstationNetKit
@@ -42,8 +48,23 @@ namespace WorkstationNetKit
         public string Name;
         public string Platform;
         public bool Reachable;
+        public int Urgency { get { return !Reachable || !Ok ? 0 : (Status == "warn" ? 1 : 2); } }
         public bool Ok;
         public string Status;
+        public bool Brief;
+        public bool Local;
+        public string Note;
+        public string Access;
+        public string Action;
+        public string Proof;
+        public bool Repairable {
+            get {
+                return !Ok && Reachable && (Access == "local" || Access == "paired") &&
+                    (Action == "start" || Action == "restore") &&
+                    Regex.IsMatch(Id ?? "", @"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\z") &&
+                    Regex.IsMatch(Proof ?? "", @"\A[0-9a-f]{64}\z");
+            }
+        }
         public int Port;
         public bool Listening;
         public bool ControllerOk;
@@ -57,7 +78,7 @@ namespace WorkstationNetKit
         public bool TailscaleExit;
         public bool RemoteBypassOk;
         public bool Ipv6Off;
-        public string ExpectedCountry;
+        public string LocalState;
         public int ElapsedMs;
         public List<string> Issues;
     }
@@ -66,6 +87,9 @@ namespace WorkstationNetKit
     {
         public int Total;
         public int OkCount;
+        public int Pending;
+        public int Offline;
+        public int Unconfigured;
         public int Warnings;
         public int Errors;
         public int ElapsedMs;
@@ -94,7 +118,7 @@ namespace WorkstationNetKit
         public List<DoctorItem> Items;
     }
 
-    public class WardWindow : Window
+    public partial class WardWindow : Window
     {
         private readonly string _repoDir;
         private readonly string _pythonExe;
@@ -113,9 +137,17 @@ namespace WorkstationNetKit
         private bool _isPinned = true;
         private bool _isWindowVisible = true;
         private bool _isRefreshing = false;
+        private int _probeGeneration;
         private bool _isDoctorRefreshing = false;
+        private Button _refreshControl;
         private string _installingComp = null;
-        private int _activeTab = 0; // 0 = Monitor, 1 = Env & Setup
+        private bool _showSettings, _showLooks, _connecting;
+        private const double CardWidth = 356, CardHeight = 530;
+        private enum RepairPhase { Idle, Checking, Ready, Sent }
+        private RepairPhase _repairPhase;
+        private Process _repair;
+        private string _repairOutcome;
+        private HostStatus _target;
         private bool _isPetted = false;
         private bool _isBlinking = false;
         private string _petBubble = null;
@@ -131,35 +163,34 @@ namespace WorkstationNetKit
 
         // Drag-vs-click state so clicking the pet or status pill is never swallowed by DragMove()
         private bool _petMouseDown = false;
-        private bool _petDragged = false;
+        private QuadraticBezierSegment _tailTip;
+        private readonly TranslateTransform _float = new TranslateTransform();
+        private readonly TranslateTransform _iris = new TranslateTransform();
+        private readonly RotateTransform _headTilt = new RotateTransform();
+        private WpfPoint _gaze;
         private WpfPoint _petDownPos;
 
         private readonly string[] _happyLines = new string[]
         {
-            "结界稳稳哒～放心开工！",
-            "摸摸头♡ 出口锁死零泄漏～",
-            "本喵巡逻完毕，全线绿灯✨",
-            "节点健康在线，继续加油喵～"
+            "这次检查通过啦，伸个懒腰吧。",
+            "岬灯亮着，我在这里陪你。",
+            "本机检查和出口实测分开记录哦。",
+            "巡线结束，记得让眼睛歇一会儿。"
         };
 
         private Grid _rootGrid;
+        private static readonly string[] Actors = { "深海猫", "侧脸巡线员", "晴空巡线员", "灯塔", "星夜猫" };
+        private int _headerActor = 1;
+        private readonly BitmapSource[] _poses = new BitmapSource[Actors.Length * 16];
+        private readonly WpfImage _portrait = new WpfImage { IsHitTestVisible = false };
+        private readonly WpfImage _spark = new WpfImage { Width = 17, Height = 20, IsHitTestVisible = false, Opacity = 0 };
         private Canvas _petCanvas;
         private Border _bubbleBorder;
         private TextBlock _bubbleText;
         private Ellipse _pillDot;
         private TextBlock _pillText;
         private Border _pillVisual;
-        private Border _cardShell;
         private Canvas _headerMascotCanvas;
-        private TextBlock _cardTitle;
-        private TextBlock _cardSub;
-        private Button _tabMonitorBtn;
-        private Button _tabSetupBtn;
-        private Border _noticeBorder;
-        private TextBlock _noticeText;
-        private Border _cardBubbleBox;
-        private TextBlock _cardBubbleText;
-        private StackPanel _hostsPanel;
         private StackPanel _setupPanel;
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -172,19 +203,53 @@ namespace WorkstationNetKit
             _configPath = configPath;
             _prefsPath = prefsPath;
 
+            if (Program.Preview) { _isPetMode = false; _isPinned = false; }
             LoadPrefs();
 
-            Title = "workstation-net-kit";
+            Title = Program.Preview ? "巡线台 · 独立试用" : "巡线台 · workstation-net-kit";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = System.Windows.Media.Brushes.Transparent;
-            ShowInTaskbar = false;
+            ShowInTaskbar = Program.Preview; // make the separate trial easy to find
             Topmost = _isPinned;
             ResizeMode = ResizeMode.NoResize;
             SizeToContent = SizeToContent.Manual;
 
+            // A fixed local template keeps system button themes from washing out text.
+            Resources.Add(typeof(Button), System.Windows.Markup.XamlReader.Parse(@"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='Button'>
+        <Grid>
+          <Border Background='{TemplateBinding Background}' CornerRadius='8'
+                  BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'
+                  Padding='{TemplateBinding Padding}'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <Border Name='feedback' CornerRadius='8' IsHitTestVisible='False' BorderThickness='2'/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'>
+            <Setter TargetName='feedback' Property='Background' Value='#1AFFFFFF'/>
+          </Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'>
+            <Setter TargetName='feedback' Property='BorderBrush' Value='#ACF6EA'/>
+          </Trigger>
+          <Trigger Property='IsPressed' Value='True'>
+            <Setter TargetName='feedback' Property='Background' Value='#30000000'/>
+          </Trigger>
+          <Trigger Property='IsEnabled' Value='False'>
+            <Setter Property='Opacity' Value='.65'/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>"));
             _rootGrid = new Grid();
             Content = _rootGrid;
+            LoadPoses();
 
             BuildTrayIcon();
             BuildContent();
@@ -196,7 +261,15 @@ namespace WorkstationNetKit
             _animTimer = new DispatcherTimer();
             _animTimer.Interval = TimeSpan.FromMilliseconds(90);
             _animTimer.Tick += OnAnimTick;
-            _animTimer.Start();
+            _animTimer.IsEnabled = SystemParameters.ClientAreaAnimation;
+            SystemParameters.StaticPropertyChanged += OnMotionSetting;
+            MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                if (!_animTimer.IsEnabled) return;
+                Canvas pet = _isPetMode ? _petCanvas : _headerMascotCanvas;
+                SetGaze(e.GetPosition(pet), pet.Width);
+            };
+            MouseLeave += delegate { _gaze = new WpfPoint(); };
 
             _petResetTimer = new DispatcherTimer();
             _petResetTimer.Interval = TimeSpan.FromSeconds(3.2);
@@ -210,8 +283,11 @@ namespace WorkstationNetKit
 
             Closing += delegate
             {
+                CancelRepair();
+                CloseInside();
                 _pollTimer.Stop();
                 _animTimer.Stop();
+                SystemParameters.StaticPropertyChanged -= OnMotionSetting;
                 _petResetTimer.Stop();
                 if (_trayIcon != null)
                 {
@@ -234,38 +310,42 @@ namespace WorkstationNetKit
             }
         }
 
+        private bool PastDragThreshold(WpfPoint cur)
+        {
+            return Math.Abs(cur.X - _petDownPos.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+                   Math.Abs(cur.Y - _petDownPos.Y) >= SystemParameters.MinimumVerticalDragDistance;
+        }
+
         private void AttachPetDragOrClick(Canvas canvas)
         {
+            canvas.Focusable = true;
+            AutomationProperties.SetName(canvas, _isPetMode ? "打开巡线台，空格和猫打招呼" : "和巡线员打招呼，按回车或空格");
+            canvas.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key != Key.Enter && e.Key != Key.Space) return;
+                e.Handled = true;
+                if (!e.IsRepeat) { if (e.Key == Key.Enter) OpenCat(); else PetMascot(); }
+            };
             canvas.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
-                _petMouseDown = true;
-                _petDragged = false;
                 _petDownPos = e.GetPosition(this);
+                _petMouseDown = canvas.CaptureMouse();
                 e.Handled = true;
             };
+            canvas.LostMouseCapture += delegate { _petMouseDown = false; };
             canvas.MouseMove += delegate(object s, MouseEventArgs e)
             {
-                if (_petMouseDown && e.LeftButton == MouseButtonState.Pressed && !_petDragged)
-                {
-                    WpfPoint cur = e.GetPosition(this);
-                    if (Math.Abs(cur.X - _petDownPos.X) >= 5.0 || Math.Abs(cur.Y - _petDownPos.Y) >= 5.0)
-                    {
-                        _petDragged = true;
-                        _petMouseDown = false;
-                        try { DragMove(); } catch { }
-                    }
-                }
+                if (!canvas.IsMouseCaptured || !_petMouseDown || !PastDragThreshold(e.GetPosition(this))) return;
+                canvas.ReleaseMouseCapture();
+                if (e.LeftButton != MouseButtonState.Pressed) return;
+                try { DragMove(); } catch (InvalidOperationException) { }
             };
             canvas.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
-                bool wasClick = _petMouseDown && !_petDragged;
-                _petMouseDown = false;
-                _petDragged = false;
-                if (wasClick)
-                {
-                    e.Handled = true;
-                    PetMascot();
-                }
+                bool tap = _petMouseDown && canvas.IsMouseCaptured && !PastDragThreshold(e.GetPosition(this));
+                canvas.ReleaseMouseCapture();
+                e.Handled = true;
+                if (tap) OpenCat();
             };
         }
 
@@ -281,6 +361,11 @@ namespace WorkstationNetKit
                     {
                         if (obj.ContainsKey("pet_mode") && obj["pet_mode"] is bool) _isPetMode = (bool)obj["pet_mode"];
                         if (obj.ContainsKey("pinned") && obj["pinned"] is bool) _isPinned = (bool)obj["pinned"];
+                        if (obj.ContainsKey("header_actor") && obj["header_actor"] is int)
+                        {
+                            int saved = (int)obj["header_actor"];
+                            if (saved >= 0 && saved < Actors.Length) _headerActor = saved;
+                        }
                     }
                 }
             }
@@ -294,17 +379,26 @@ namespace WorkstationNetKit
                 string dir = System.IO.Path.GetDirectoryName(_prefsPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 JavaScriptSerializer ser = new JavaScriptSerializer();
-                Dictionary<string, object> obj = new Dictionary<string, object>();
+                Dictionary<string, object> obj = File.Exists(_prefsPath)
+                    ? ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(_prefsPath, Encoding.UTF8))
+                    : new Dictionary<string, object>();
+                if (obj == null) return;
                 obj["pet_mode"] = _isPetMode;
                 obj["pinned"] = _isPinned;
-                File.WriteAllText(_prefsPath, ser.Serialize(obj), new UTF8Encoding(false));
+                obj["header_actor"] = _headerActor;
+                string pending = _prefsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(pending, ser.Serialize(obj), new UTF8Encoding(false));
+                if (File.Exists(_prefsPath)) File.Replace(pending, _prefsPath, null);
+                else File.Move(pending, _prefsPath);
             }
             catch { }
         }
 
         private string CurrentMood()
         {
-            if (_snapshot == null) return "loading";
+            if (_snapshot == null) return _isRefreshing ? "loading" : "warn";
+            if (_snapshot.Errors > 0 && _snapshot.Errors == _snapshot.Offline + _snapshot.Unconfigured) return "warn";
+            if (_snapshot.Pending > 0 && _snapshot.Errors == 0) return _isRefreshing ? "loading" : "warn";
             if (_snapshot.Errors > 0 || _snapshot.OkCount < _snapshot.Total) return "alert";
             if (_snapshot.Warnings > 0) return "warn";
             return "happy";
@@ -389,11 +483,10 @@ namespace WorkstationNetKit
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    _activeTab = 1;
+                    if (_repair != null) return;
                     if (_isPetMode) ToggleMode();
-                    else UpdateUI();
                     if (!_isWindowVisible || Visibility != Visibility.Visible) ToggleVisible();
-                    TriggerDoctorRefresh();
+                    OpenInside("setup");
                 }));
             };
             menu.Items.Add(itemSetup);
@@ -409,7 +502,7 @@ namespace WorkstationNetKit
 
             menu.Items.Add(new Forms.ToolStripSeparator());
 
-            Forms.ToolStripMenuItem itemQuit = new Forms.ToolStripMenuItem("退出 WardWidget");
+            Forms.ToolStripMenuItem itemQuit = new Forms.ToolStripMenuItem(Program.Preview ? "退出独立试用" : "退出 WardWidget");
             itemQuit.Click += delegate { Dispatcher.BeginInvoke(new Action(Close)); };
             menu.Items.Add(itemQuit);
 
@@ -448,7 +541,7 @@ namespace WorkstationNetKit
                 _petCanvas.Height = 116;
                 _petCanvas.Background = System.Windows.Media.Brushes.Transparent;
                 _petCanvas.Cursor = Cursors.Hand;
-                _petCanvas.ToolTip = "点我摸头互动♡ · 拖拽移动位置 · 点下方胶囊展开面板";
+                _petCanvas.ToolTip = "点击展开巡线台 · 拖动移动 · 空格打招呼";
                 AttachPetDragOrClick(_petCanvas);
                 sp.Children.Add(_petCanvas);
 
@@ -458,12 +551,13 @@ namespace WorkstationNetKit
                 bar.Margin = new Thickness(0, 4, 0, 0);
 
                 // Real WPF Button so clicks NEVER get swallowed by DragMove()
-                Button pillBtn = new Button();
+                Button pillBtn = ResponsiveButton();
                 pillBtn.Background = System.Windows.Media.Brushes.Transparent;
                 pillBtn.BorderThickness = new Thickness(0);
                 pillBtn.Padding = new Thickness(0);
                 pillBtn.Cursor = Cursors.Hand;
-                pillBtn.ToolTip = "点击展开多机状态与环境安装面板";
+                pillBtn.ToolTip = "打开巡线台";
+                AutomationProperties.SetName(pillBtn, "打开巡线台，连接设备或修复");
                 pillBtn.Click += delegate { ToggleMode(); };
 
                 _pillVisual = new Border();
@@ -497,6 +591,7 @@ namespace WorkstationNetKit
                 bar.Children.Add(pillBtn);
 
                 Button btnRef = MakeSmallRoundBtn("↻", "立即刷新");
+                RegisterRefreshControl(btnRef);
                 btnRef.Margin = new Thickness(5, 0, 0, 0);
                 btnRef.Click += delegate { TriggerRefresh(); TriggerDoctorRefresh(); };
                 bar.Children.Add(btnRef);
@@ -506,207 +601,203 @@ namespace WorkstationNetKit
             }
             else
             {
-                _cardShell = new Border();
-                _cardShell.CornerRadius = new CornerRadius(14);
-                _cardShell.Background = new SolidColorBrush(WpfColor.FromArgb(242, 18, 25, 38));
-                _cardShell.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(120, 148, 163, 184));
-                _cardShell.BorderThickness = new Thickness(1);
-                _cardShell.Margin = new Thickness(8);
-                _cardShell.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 14, ShadowDepth = 4, Opacity = 0.4 };
-
-                DockPanel dock = new DockPanel();
-                dock.Margin = new Thickness(12, 10, 12, 10);
-
-                // Header (drag via middle title area, never interferes with buttons)
-                Grid hdr = new Grid();
-                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                DockPanel.SetDock(hdr, Dock.Top);
-
-                _headerMascotCanvas = new Canvas();
-                _headerMascotCanvas.Width = 48;
-                _headerMascotCanvas.Height = 48;
-                _headerMascotCanvas.Background = System.Windows.Media.Brushes.Transparent;
-                _headerMascotCanvas.Cursor = Cursors.Hand;
-                _headerMascotCanvas.ToolTip = "摸摸结界喵♡";
-                AttachPetDragOrClick(_headerMascotCanvas);
-                Grid.SetColumn(_headerMascotCanvas, 0);
-                hdr.Children.Add(_headerMascotCanvas);
-
-                Border dragTitleBox = new Border();
-                dragTitleBox.Background = System.Windows.Media.Brushes.Transparent;
-                dragTitleBox.Cursor = Cursors.SizeAll;
-                dragTitleBox.ToolTip = "按住此处拖动小窗";
-                dragTitleBox.MouseLeftButtonDown += OnDragHandleMouseDown;
-                StackPanel titles = new StackPanel();
-                titles.VerticalAlignment = VerticalAlignment.Center;
-                titles.Margin = new Thickness(8, 0, 6, 0);
-                _cardTitle = new TextBlock();
-                _cardTitle.FontSize = 13;
-                _cardTitle.FontWeight = FontWeights.Bold;
-                _cardTitle.Foreground = System.Windows.Media.Brushes.White;
-                _cardSub = new TextBlock();
-                _cardSub.FontSize = 10.5;
-                _cardSub.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-                _cardSub.FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI");
-                titles.Children.Add(_cardTitle);
-                titles.Children.Add(_cardSub);
-                dragTitleBox.Child = titles;
-                Grid.SetColumn(dragTitleBox, 1);
-                hdr.Children.Add(dragTitleBox);
-
-                StackPanel acts = new StackPanel();
-                acts.Orientation = Orientation.Horizontal;
-                acts.VerticalAlignment = VerticalAlignment.Center;
-                Button btnPet = MakeSmallRoundBtn("🐾", "切回迷你桌面萌宠形态");
-                btnPet.Click += delegate { ToggleMode(); };
-                Button btnPin = MakeSmallRoundBtn("📌", "切换置顶");
-                btnPin.Margin = new Thickness(4, 0, 0, 0);
-                btnPin.Click += delegate { TogglePin(); };
-                Button btnRef = MakeSmallRoundBtn("↻", "立即刷新");
-                btnRef.Margin = new Thickness(4, 0, 0, 0);
-                btnRef.Click += delegate { TriggerRefresh(); TriggerDoctorRefresh(); };
-                Button btnHide = MakeSmallRoundBtn("—", "收起到系统托盘（120s 省电轮询）");
-                btnHide.Margin = new Thickness(4, 0, 0, 0);
-                btnHide.Click += delegate { HideToTray(); };
-                acts.Children.Add(btnPet);
-                acts.Children.Add(btnPin);
-                acts.Children.Add(btnRef);
-                acts.Children.Add(btnHide);
-                Grid.SetColumn(acts, 2);
-                hdr.Children.Add(acts);
-                dock.Children.Add(hdr);
-
-                // 2-Tab Switcher: Monitor | Env & Setup
-                Grid tabBar = new Grid();
-                tabBar.Margin = new Thickness(0, 8, 0, 0);
-                tabBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                tabBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
-                tabBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-                _tabMonitorBtn = MakeTabButton("状态监控");
-                _tabMonitorBtn.Click += delegate { _activeTab = 0; UpdateUI(); };
-                Grid.SetColumn(_tabMonitorBtn, 0);
-                tabBar.Children.Add(_tabMonitorBtn);
-
-                _tabSetupBtn = MakeTabButton("环境与安装");
-                _tabSetupBtn.Click += delegate { _activeTab = 1; if (_doctor == null) TriggerDoctorRefresh(); UpdateUI(); };
-                Grid.SetColumn(_tabSetupBtn, 2);
-                tabBar.Children.Add(_tabSetupBtn);
-
-                DockPanel.SetDock(tabBar, Dock.Top);
-                dock.Children.Add(tabBar);
-
-                // Action notice banner
-                _noticeBorder = new Border();
-                _noticeBorder.CornerRadius = new CornerRadius(8);
-                _noticeBorder.Padding = new Thickness(9, 5, 9, 5);
-                _noticeBorder.Margin = new Thickness(0, 7, 0, 0);
-                _noticeBorder.BorderThickness = new Thickness(1);
-                _noticeBorder.Visibility = Visibility.Collapsed;
-                DockPanel noticeInner = new DockPanel();
-                Button closeNotice = new Button();
-                closeNotice.Content = "×";
-                closeNotice.FontSize = 11;
-                closeNotice.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-                closeNotice.Background = System.Windows.Media.Brushes.Transparent;
-                closeNotice.BorderThickness = new Thickness(0);
-                closeNotice.Padding = new Thickness(4, 0, 0, 0);
-                closeNotice.Cursor = Cursors.Hand;
-                closeNotice.Click += delegate { _actionNotice = null; UpdateUI(); };
-                DockPanel.SetDock(closeNotice, Dock.Right);
-                noticeInner.Children.Add(closeNotice);
-                _noticeText = new TextBlock();
-                _noticeText.FontSize = 10.5;
-                _noticeText.Foreground = System.Windows.Media.Brushes.White;
-                _noticeText.TextWrapping = TextWrapping.Wrap;
-                noticeInner.Children.Add(_noticeText);
-                _noticeBorder.Child = noticeInner;
-                DockPanel.SetDock(_noticeBorder, Dock.Top);
-                dock.Children.Add(_noticeBorder);
-
-                // Pet dialogue banner inside card
-                _cardBubbleBox = new Border();
-                _cardBubbleBox.CornerRadius = new CornerRadius(8);
-                _cardBubbleBox.Padding = new Thickness(9, 5, 9, 5);
-                _cardBubbleBox.Margin = new Thickness(0, 7, 0, 0);
-                _cardBubbleBox.Background = new SolidColorBrush(WpfColor.FromArgb(45, 244, 114, 182));
-                _cardBubbleBox.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(110, 244, 114, 182));
-                _cardBubbleBox.BorderThickness = new Thickness(1);
-                _cardBubbleBox.Visibility = Visibility.Collapsed;
-                _cardBubbleText = new TextBlock();
-                _cardBubbleText.FontSize = 11;
-                _cardBubbleText.Foreground = System.Windows.Media.Brushes.White;
-                _cardBubbleBox.Child = _cardBubbleText;
-                DockPanel.SetDock(_cardBubbleBox, Dock.Top);
-                dock.Children.Add(_cardBubbleBox);
-
-                // Footer
-                DockPanel foot = new DockPanel();
-                foot.Margin = new Thickness(0, 8, 0, 0);
-                TextBlock footHint = new TextBlock();
-                footHint.Text = "workstation-net-kit · 单实例";
-                footHint.FontSize = 10.5;
-                footHint.Foreground = new SolidColorBrush(WpfColor.FromRgb(125, 145, 175));
-                footHint.VerticalAlignment = VerticalAlignment.Center;
-                footHint.Cursor = Cursors.SizeAll;
-                footHint.MouseLeftButtonDown += OnDragHandleMouseDown;
-                DockPanel.SetDock(footHint, Dock.Left);
-                foot.Children.Add(footHint);
-
-                Button btnQuit = new Button();
-                btnQuit.Content = "退出";
-                btnQuit.FontSize = 11;
-                btnQuit.Padding = new Thickness(8, 2, 8, 2);
-                btnQuit.Background = System.Windows.Media.Brushes.Transparent;
-                btnQuit.BorderThickness = new Thickness(0);
-                btnQuit.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-                btnQuit.Cursor = Cursors.Hand;
-                btnQuit.Click += delegate { Close(); };
-                DockPanel.SetDock(btnQuit, Dock.Right);
-                foot.Children.Add(btnQuit);
-                DockPanel.SetDock(foot, Dock.Bottom);
-                dock.Children.Add(foot);
-
-                // Scroll container holding either _hostsPanel or _setupPanel
-                ScrollViewer sc = new ScrollViewer();
-                sc.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-                sc.Margin = new Thickness(0, 8, 0, 0);
-                StackPanel contentWrap = new StackPanel();
-                _hostsPanel = new StackPanel();
-                _setupPanel = new StackPanel();
-                contentWrap.Children.Add(_hostsPanel);
-                contentWrap.Children.Add(_setupPanel);
-                sc.Content = contentWrap;
-                dock.Children.Add(sc);
-
-                _cardShell.Child = dock;
-                _rootGrid.Children.Add(_cardShell);
+                BuildTide();
+            }
+            if (_spark.Source != null)
+            {
+                var layer = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
+                var old = _spark.Parent as Canvas;
+                if (old != null) old.Children.Remove(_spark);
+                layer.Children.Add(_spark);
+                _rootGrid.Children.Add(layer);
             }
             UpdateUI();
         }
 
-        private Button MakeTabButton(string text)
+        private BitmapSource LoadArt(string file, int width, int height)
         {
-            Button b = new Button();
-            b.Content = text;
-            b.Height = 27;
-            b.FontSize = 11.5;
-            b.FontWeight = FontWeights.SemiBold;
-            b.Foreground = System.Windows.Media.Brushes.White;
-            b.BorderThickness = new Thickness(1);
-            b.Cursor = Cursors.Hand;
-            return b;
+            try
+            {
+                string path = System.IO.Path.Combine(_repoDir, "widgets", file);
+                if (!File.Exists(path) || new FileInfo(path).Length > 4000000) return null;
+                var image = new BitmapImage();
+                using (var stream = File.OpenRead(path))
+                {
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad;
+                    image.StreamSource = stream;
+                    image.EndInit();
+                }
+                image.Freeze();
+                return image.PixelWidth == width && image.PixelHeight == height ? image : null;
+            }
+            catch (Exception) { return null; } // keep the original vector renderer
+        }
+
+        private void LoadPoses()
+        {
+            _spark.Source = LoadArt("ward-pin.png", 132, 160);
+            var atlas = LoadArt("ward-poses.png", 512, 512 * Actors.Length);
+            if (atlas == null) return;
+            for (int i = 0; i < _poses.Length; i++)
+            {
+                _poses[i] = new CroppedBitmap(atlas, new Int32Rect(i%4*128, i/4*128, 128, 128));
+                _poses[i].Freeze();
+            }
+            RenderOptions.SetBitmapScalingMode(_portrait, BitmapScalingMode.HighQuality);
+            _portrait.RenderTransform = _headTilt;
+            _portrait.RenderTransformOrigin = new WpfPoint(.5, .5);
+        }
+
+        private void Pose()
+        {
+            int x = Math.Sign(Math.Round(_gaze.X)) + 1;
+            int y = Math.Sign(Math.Round(_gaze.Y)) + 1;
+            int frame = !SystemParameters.ClientAreaAnimation ? 15 :
+                _isPetted ? 12+x : _isBlinking ? 9+x : y*3+x;
+            _portrait.Source = _poses[(_isPetMode ? 0 : _headerActor*16)+frame];
+        }
+
+        private void Spark(Button button)
+        {
+            if (_spark.Source == null || !button.IsVisible) return;
+            var corner = button.TranslatePoint(new WpfPoint(button.ActualWidth,0), _rootGrid);
+            Canvas.SetLeft(_spark, Math.Max(0, Math.Min(_rootGrid.ActualWidth-18,corner.X-10)));
+            Canvas.SetTop(_spark, Math.Max(0,corner.Y-9));
+            _spark.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(360)));
+        }
+
+        private static Button ResponsiveButton()
+        {
+            var scale = new ScaleTransform();
+            var button = new Button { RenderTransform = scale, RenderTransformOrigin = new WpfPoint(.5, .5) };
+            Action<bool> pulse = pressed => {
+                bool enabled = button.IsEnabled && SystemParameters.ClientAreaAnimation;
+                if (enabled && pressed)
+                {
+                    var window = Window.GetWindow(button) as WardWindow;
+                    if (window != null) window.Spark(button);
+                }
+                double target = !enabled ? 1 : pressed ? .945 : button.IsMouseOver ? 1.025 : 1;
+                var duration = TimeSpan.FromMilliseconds(!enabled ? 0 : pressed ? 85 : 190);
+                var motion = new DoubleAnimation(target, duration);
+                if (!pressed) motion.EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .42 };
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, motion);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, motion);
+            };
+            button.MouseEnter += delegate { pulse(button.IsPressed); };
+            button.MouseLeave += delegate { pulse(false); };
+            button.PreviewMouseLeftButtonDown += delegate { pulse(true); };
+            button.LostMouseCapture += delegate { pulse(false); };
+            button.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (!e.IsRepeat && (e.Key == Key.Space || e.Key == Key.Enter)) pulse(true);
+            };
+            button.PreviewKeyUp += delegate { pulse(false); };
+            button.LostKeyboardFocus += delegate { pulse(false); };
+            button.IsEnabledChanged += delegate { pulse(false); };
+            return button;
+        }
+
+        private bool CanRepair()
+        {
+            return !Program.Preview && _repair == null && !_isRefreshing && _snapshot != null &&
+                _snapshot.Pending == 0 && _installingComp == null;
+        }
+
+        private void StartRepair(HostStatus host)
+        {
+            if (!CanRepair() || !host.Repairable || !_snapshot.Hosts.Contains(host)) return;
+            string helper = System.IO.Path.Combine(_repoDir, "bin", "wnk-dock.py");
+            _repairOutcome = null;
+            _showHistory = _showSettings = _showLooks = false;
+            var options = new ProcessStartInfo(_pythonExe, string.Format(
+                "-B \"{0}\" --config \"{1}\" --repair {2} {3}", helper, _configPath, host.Id, host.Proof)) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+                RedirectStandardOutput = true, StandardOutputEncoding = Encoding.ASCII
+            };
+            Process proc;
+            try { proc = Process.Start(options); }
+            catch (Exception) { _repairOutcome = "暂时无法检查，请重新连接"; UpdateUI(); return; }
+            _repair = proc;
+            _target = host;
+            _repairPhase = RepairPhase.Checking;
+            SetRefreshControlsEnabled(false);
+            UpdateUI();
+            ThreadPool.QueueUserWorkItem(delegate {
+                string result = null;
+                try
+                {
+                    result = proc.StandardOutput.ReadLine();
+                    if (result == "ready")
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate {
+                            if (_repair != proc || _repairPhase != RepairPhase.Checking) return;
+                            if (!_isWindowVisible || _isPetMode) { CancelRepair(); return; }
+                            _repairPhase = RepairPhase.Ready;
+                            UpdateUI();
+                        }));
+                        result = proc.StandardOutput.ReadLine();
+                    }
+                    if (!proc.WaitForExit(2500) || proc.ExitCode != 0) result = null;
+                }
+                catch (IOException) { result = null; }
+                finally {
+                    Dispatcher.BeginInvoke(new Action(delegate {
+                        proc.Dispose();
+                        if (_repair != proc) return;
+                        bool sent = _repairPhase == RepairPhase.Sent;
+                        _repair = null;
+                        _repairPhase = RepairPhase.Idle;
+                        string text;
+                        switch (result)
+                        {
+                            case "verified": text = sent ? "修复完成，复查通过" : "未提交修复"; break;
+                            case "stale": text = "状态已变，请重新检查"; break;
+                            case "expired": text = "确认已过期，未执行"; break;
+                            case "cancelled": text = "已取消"; break;
+                            case "failed": text = "未能修复，请在设备上检查"; break;
+                            case "incomplete": text = "复查仍有问题，请在设备上检查"; break;
+                            default: text = sent ? "结果未确认，请先复查，不要重复提交" : "预检未完成，未执行"; break;
+                        }
+                        _repairOutcome = host.Name + "  ·  " + text;
+                        TriggerRefresh();
+                    }));
+                }
+            });
+        }
+
+        private void ConfirmRepair()
+        {
+            if (_repair == null || _repairPhase != RepairPhase.Ready || !_isWindowVisible || _isPetMode) return;
+            _repairPhase = RepairPhase.Sent;
+            UpdateUI();
+            try {
+                _repair.StandardInput.WriteLine("confirm");
+                _repair.StandardInput.Close();
+            }
+            catch (IOException) { } // The reader reports loss of the receipt; never retry a write.
+        }
+
+        private void CancelRepair()
+        {
+            if (_repair == null || _repairPhase == RepairPhase.Sent) return;
+            var proc = _repair;
+            _repair = null;
+            _repairPhase = RepairPhase.Idle;
+            try { proc.StandardInput.Close(); } catch (IOException) { }
+            _repairOutcome = _target.Name + "  ·  已取消，未作更改";
+            SetRefreshControlsEnabled(true);
         }
 
         private Button MakeSmallRoundBtn(string text, string tip)
         {
-            Button b = new Button();
+            Button b = ResponsiveButton();
             b.Content = text;
             b.ToolTip = tip;
-            b.Width = 24;
-            b.Height = 24;
+            AutomationProperties.SetName(b, tip);
+            b.Width = 28;
+            b.Height = 28;
             b.FontSize = 11;
             b.Foreground = System.Windows.Media.Brushes.White;
             b.Background = new SolidColorBrush(WpfColor.FromArgb(200, 30, 41, 59));
@@ -716,11 +807,16 @@ namespace WorkstationNetKit
             return b;
         }
 
+        private double PanelHeight()
+        {
+            return Math.Min(CardHeight, SystemParameters.WorkArea.Height - 14);
+        }
+
         private void ApplyModeLayout(bool initial)
         {
             Rect wa = SystemParameters.WorkArea;
-            double newW = _isPetMode ? 214 : 390;
-            double newH = _isPetMode ? 226 : 510;
+            double newW = _isPetMode ? 214 : CardWidth;
+            double newH = _isPetMode ? 226 : PanelHeight();
             if (!initial)
             {
                 double rightEdge = Left + Width;
@@ -734,17 +830,27 @@ namespace WorkstationNetKit
             {
                 Width = newW;
                 Height = newH;
-                Left = wa.Right - newW - 18;
+                Left = Program.Preview ? wa.Left + 18 : wa.Right - newW - 18;
                 Top = wa.Bottom - newH - 18;
             }
         }
 
+        private void OpenCat()
+        {
+            if (_isPetMode) ToggleMode();
+            else PetMascot();
+        }
+
         private void ToggleMode()
         {
+            CancelRepair();
+            CloseInside();
+            _showLooks = _showHistory = false;
             _isPetMode = !_isPetMode;
             SavePrefs();
             BuildContent();
             ApplyModeLayout(false);
+            if (!_isPetMode && (DateTime.Now - _lastSuccess).TotalSeconds > 10) TriggerRefresh();
         }
 
         private void TogglePin()
@@ -757,6 +863,8 @@ namespace WorkstationNetKit
 
         private void HideToTray()
         {
+            CancelRepair();
+            CloseInside();
             Hide();
             _isWindowVisible = false;
             _animTimer.Stop();
@@ -774,7 +882,8 @@ namespace WorkstationNetKit
                 Show();
                 Activate();
                 _isWindowVisible = true;
-                _animTimer.Start();
+                UpdateUI();
+                _animTimer.IsEnabled = SystemParameters.ClientAreaAnimation;
                 ReschedulePoll();
                 if ((DateTime.Now - _lastSuccess).TotalSeconds > 10.0)
                 {
@@ -788,11 +897,17 @@ namespace WorkstationNetKit
             _petResetTimer.Stop();
             _isPetted = true;
             string mood = CurrentMood();
-            if (mood == "happy")
+            if (_snapshot == null && !_isRefreshing)
+                _petBubble = "没有收到检查结果，点刷新再试一次。";
+            else if (_snapshot != null && _snapshot.Unconfigured == _snapshot.Total)
+                _petBubble = "打开「设置」，完成本机配置。";
+            else if (_snapshot != null && _snapshot.Offline > 0 && mood != "alert")
+                _petBubble = "有设备没有回应，稍后可以再刷新。";
+            else if (mood == "happy")
             {
                 if (_doctor != null && !_doctor.AllReady)
                 {
-                    _petBubble = string.Format("还有 {0} 项环境待配置，点下方胶囊切到「环境与安装」喵～", _doctor.Total - _doctor.ReadyCount);
+                    _petBubble = string.Format("还有 {0} 项待配置，点「设置」查看。", _doctor.Total - _doctor.ReadyCount);
                 }
                 else
                 {
@@ -802,27 +917,58 @@ namespace WorkstationNetKit
             }
             else if (mood == "warn")
             {
-                _petBubble = "有一点小提醒喵，点开看看～";
+                _petBubble = "有一处需要留意。点开看检查依据。";
             }
             else if (mood == "alert")
             {
-                _petBubble = "喵呜！检测到告警，快点展开修好！";
+                _petBubble = "发现阻断。先处理原因，再验证出口。";
             }
             else
             {
-                _petBubble = "正在竖起耳朵听结界信号…";
+                _petBubble = "正在读取工作站状态…";
             }
             _petResetTimer.Start();
             UpdateUI();
         }
 
+        private void SetGaze(WpfPoint point, double size)
+        {
+            _gaze = new WpfPoint(Math.Min(1, Math.Max(-1, 2 * point.X / size - 1)),
+                                 Math.Min(1, Math.Max(-1, 2 * point.Y / size - 1)));
+        }
+
+        private void OnMotionSetting(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != "ClientAreaAnimation") return;
+            _animTimer.IsEnabled = _isWindowVisible && SystemParameters.ClientAreaAnimation;
+            if (!_animTimer.IsEnabled)
+            {
+                _float.Y = _iris.X = _iris.Y = _headTilt.Angle = 0;
+                _gaze = new WpfPoint();
+                _isBlinking = false;
+                DrawCurrentMascot();
+            }
+        }
+
         private void OnAnimTick(object sender, EventArgs e)
         {
+            // Crops are frozen once. Keep the vector renderer as an offline fallback.
             _animPhase += 0.18;
-            _blinkTicks++;
-            if (_blinkTicks == 44) _isBlinking = true;
-            else if (_blinkTicks >= 46) { _isBlinking = false; _blinkTicks = 0; }
-            DrawCurrentMascot();
+            _blinkTicks = (_blinkTicks + 1) % 46;
+            bool blink = _blinkTicks >= 44;
+            if (blink != _isBlinking)
+            {
+                _isBlinking = blink;
+                if (_poses[0] == null) DrawCurrentMascot();
+            }
+            double s = _isPetMode ? 1.16 : 0.48;
+            _float.Y = Math.Sin(_animPhase) * 2.8 * s;
+            _iris.X += (_gaze.X * 1.7 * s - _iris.X) * .55;
+            _iris.Y += (_gaze.Y * 1.3 * s - _iris.Y) * .55;
+            _headTilt.Angle += (_gaze.X * 5 - _headTilt.Angle) * .38;
+            if (_poses[0] != null) { Pose(); return; }
+            double swing = Math.Sin(_animPhase * 1.15) * 4.5;
+            _tailTip.Point2 = new WpfPoint((84 + swing) * s, (57 - swing * 0.4) * s);
         }
 
         private void DrawCurrentMascot()
@@ -833,7 +979,18 @@ namespace WorkstationNetKit
             }
             else if (!_isPetMode && _headerMascotCanvas != null)
             {
-                DrawMascot(_headerMascotCanvas, 48);
+                if (_poses[0] == null) DrawMascot(_headerMascotCanvas, 22);
+                else {
+                    if (_portrait.Parent != _headerMascotCanvas) {
+                        var old = _portrait.Parent as Canvas;
+                        if (old != null) old.Children.Remove(_portrait);
+                        _portrait.Width = _portrait.Height = 22;
+                        Canvas.SetLeft(_portrait,0);
+                        Canvas.SetTop(_portrait,0);
+                        _headerMascotCanvas.Children.Add(_portrait);
+                    }
+                    Pose();
+                }
             }
         }
 
@@ -842,13 +999,14 @@ namespace WorkstationNetKit
             c.Children.Clear();
             string mood = CurrentMood();
             WpfColor halo = MoodWpfColor(mood);
-            WpfColor sakura = WpfColor.FromRgb(244, 114, 182);
-            WpfColor cyan = WpfColor.FromRgb(56, 189, 248);
-            WpfColor fur = WpfColor.FromRgb(252, 248, 244);
-            WpfColor ink = WpfColor.FromRgb(30, 41, 59);
+            WpfColor sakura = WpfColor.FromRgb(255, 138, 112);
+            WpfColor cyan = WpfColor.FromRgb(125, 225, 211);
+            WpfColor fur = WpfColor.FromRgb(247, 245, 236);
+            WpfColor ink = WpfColor.FromRgb(13, 31, 43);
 
             double s = sz / 100.0;
-            double bobY = Math.Sin(_animPhase) * 2.8 * s;
+            c.RenderTransform = _float;
+            const double bobY = 0;
             double tailSwing = Math.Sin(_animPhase * 1.15) * 4.5;
 
             // Soft guardian aura
@@ -870,17 +1028,30 @@ namespace WorkstationNetKit
             Canvas.SetLeft(ring, 7 * s);
             Canvas.SetTop(ring, 7 * s);
             c.Children.Add(ring);
+            if (_poses[0] != null)
+            {
+                var old = _portrait.Parent as Canvas;
+                if (old != null) old.Children.Remove(_portrait);
+                Pose();
+                _portrait.Width = _portrait.Height = 80*s;
+                Canvas.SetLeft(_portrait, 10*s);
+                Canvas.SetTop(_portrait, 10*s);
+                c.Children.Add(_portrait);
+                DrawBadge(c, mood, s, sakura);
+                return;
+            }
 
             // Tail
             WpfPath tail = new WpfPath();
             PathGeometry tg = new PathGeometry();
             PathFigure tf = new PathFigure();
             tf.StartPoint = new WpfPoint(66 * s, 77 * s + bobY);
-            tf.Segments.Add(new QuadraticBezierSegment(
+            _tailTip = new QuadraticBezierSegment(
                 new WpfPoint(85 * s, 76 * s + bobY),
                 new WpfPoint((84 + tailSwing) * s, (57 - tailSwing * 0.4) * s + bobY),
                 true
-            ));
+            );
+            tf.Segments.Add(_tailTip);
             tg.Figures.Add(tf);
             tail.Data = tg;
             tail.Stroke = new SolidColorBrush(fur);
@@ -901,6 +1072,11 @@ namespace WorkstationNetKit
             Canvas.SetLeft(body, 31 * s);
             Canvas.SetTop(body, 61 * s + bobY);
             c.Children.Add(body);
+
+            var bodyLayer = c;
+            c = new Canvas { Width = sz, Height = sz, RenderTransform = _headTilt,
+                             RenderTransformOrigin = new WpfPoint(.5,.64), IsHitTestVisible = false };
+            bodyLayer.Children.Add(c);
 
             // Left & Right Cat Ears
             AddPoly(c, new double[,] { { 26, 40 }, { 22, 16 }, { 43, 27 } }, s, bobY, fur, ink, 1.8);
@@ -949,6 +1125,9 @@ namespace WorkstationNetKit
             AddEllipse(c, 64, 51, 9, 4.8, s, bobY, WpfColor.FromArgb(blushA, sakura.R, sakura.G, sakura.B));
 
             // Eyes
+            var faceLayer = c;
+            c = new Canvas { RenderTransform = _iris };
+            faceLayer.Children.Add(c);
             if (_isPetted || _isBlinking)
             {
                 AddArc(c, 33, 47, 38, 40.5, 43, 47, s, bobY, ink, 2.3);
@@ -972,15 +1151,23 @@ namespace WorkstationNetKit
                 }
             }
 
+            c = faceLayer;
             // Cat mouth
             AddArc(c, 44.5, 54.5, 47.2, 58.2, 50, 54.5, s, bobY, ink, 1.7);
             AddArc(c, 50, 54.5, 52.8, 58.2, 55.5, 54.5, s, bobY, ink, 1.7);
 
+            c = bodyLayer;
             // Paws
             AddStrokedEllipse(c, 36, 78, 9, 6.5, s, bobY, fur, ink, 1.4);
             AddStrokedEllipse(c, 55, 78, 9, 6.5, s, bobY, fur, ink, 1.4);
 
             // Pet heart & alert badge
+            DrawBadge(c, mood, s, sakura);
+        }
+
+        private void DrawBadge(Canvas c, string mood, double s, WpfColor sakura)
+        {
+            const double bobY = 0;
             if (_isPetted)
             {
                 TextBlock heart = new TextBlock();
@@ -1089,75 +1276,91 @@ namespace WorkstationNetKit
             _pollTimer.Start();
         }
 
+        private void RegisterRefreshControl(Button button)
+        {
+            _refreshControl = button;
+            button.IsEnabled = !_isRefreshing && _repair == null;
+            AutomationProperties.SetName(button, "刷新本机状态");
+        }
+
+        private void SetRefreshControlsEnabled(bool enabled)
+        {
+            if (_refreshControl != null) _refreshControl.IsEnabled = enabled;
+        }
+
         private void TriggerRefresh()
         {
-            if (_isRefreshing) return;
+            if (_isRefreshing || _repair != null) return;
             _isRefreshing = true;
+            SetRefreshControlsEnabled(false);
             UpdateUI();
 
+            int generation = ++_probeGeneration;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                FleetSnapshot parsed = null;
-                string errText = null;
+                FleetSnapshot partial = null, final = null;
+                bool invalid = false;
                 try
                 {
-                    string script = System.IO.Path.Combine(_repoDir, "bin", "wnk-fleet-probe.py");
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = _pythonExe;
-                    psi.Arguments = string.Format("-B \"{0}\" --config \"{1}\"", script, _configPath);
+                    var script = System.IO.Path.Combine(_repoDir, "bin", "wnk-fleet-probe.py");
+                    var psi = new ProcessStartInfo(_pythonExe,
+                        string.Format("-B \"{0}\" --config \"{1}\" --progress{2}", script, _configPath, Program.Preview ? "" : " --dock"));
                     psi.UseShellExecute = false;
                     psi.CreateNoWindow = true;
-                    psi.RedirectStandardOutput = true;
-                    psi.RedirectStandardError = true;
-                    psi.StandardOutputEncoding = Encoding.UTF8;
-                    psi.StandardErrorEncoding = Encoding.UTF8;
-
+                    psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+                    psi.StandardOutputEncoding = psi.StandardErrorEncoding = Encoding.UTF8;
                     using (Process proc = Process.Start(psi))
                     {
-                        StringBuilder outBuf = new StringBuilder();
-                        StringBuilder errBuf = new StringBuilder();
-                        proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (ev.Data != null) outBuf.AppendLine(ev.Data); };
-                        proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (ev.Data != null) errBuf.AppendLine(ev.Data); };
+                        proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs ev)
+                        {
+                            if (ev.Data == null || invalid) return;
+                            try
+                            {
+                                var frame = ParseFleetJson(ev.Data);
+                                if (frame == null || final != null) { invalid = true; return; }
+                                if (frame.Pending == 0) { final = frame; return; }
+                                partial = frame;
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (!_isRefreshing || generation != _probeGeneration) return;
+                                    if (_snapshot == null || _snapshot.Pending > 0) _snapshot = frame;
+                                    UpdateUI();
+                                }));
+                            }
+                            catch (Exception) { invalid = true; }
+                        };
                         proc.BeginOutputReadLine();
                         proc.BeginErrorReadLine();
-                        if (!proc.WaitForExit(15000))
+                        if (proc.WaitForExit(22000))
                         {
-                            try { proc.Kill(); } catch { }
-                            errText = "probe timeout (15s)";
+                            proc.WaitForExit(); // drain queued lines before evaluating the final frame
+                            if (proc.ExitCode != 0) invalid = true;
                         }
                         else
                         {
-                            proc.WaitForExit();
-                            string raw = outBuf.ToString().Trim();
-                            if (!string.IsNullOrEmpty(raw))
-                            {
-                                parsed = ParseFleetJson(raw);
-                            }
-                            else
-                            {
-                                errText = errBuf.ToString().Trim();
-                            }
+                            invalid = true;
+                            try { proc.Kill(); } catch (InvalidOperationException) { }
                         }
                     }
                 }
-                catch (Exception ex)
-                {
-                    errText = ex.Message;
-                }
+                catch (Exception) { invalid = true; }
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    _isRefreshing = false;
-                    if (parsed != null)
+                    if (generation != _probeGeneration) return;
+                    _isRefreshing = _connecting = false;
+                    SetRefreshControlsEnabled(true);
+                    if (!invalid && final != null)
                     {
-                        _snapshot = parsed;
+                        _snapshot = final;
                         _lastSuccess = DateTime.Now;
-                        string cad = _isWindowVisible ? "30s" : "120s";
-                        _lastUpdatedText = string.Format("{0:HH:mm:ss} · {1} · {2}ms", _lastSuccess, cad, parsed.ElapsedMs);
+                        RecordReading(final);
+                        _lastUpdatedText = string.Format("{0:HH:mm:ss} 更新  ·  {1:0.##} 秒", _lastSuccess, final.ElapsedMs/1000.0);
                     }
                     else
                     {
-                        _lastUpdatedText = "巡检失败: " + (string.IsNullOrEmpty(errText) ? "输出不可读" : errText);
+                        _snapshot = partial;
+                        _lastUpdatedText = partial == null ? "未收到有效报告，请刷新" : "部分设备未返回，保留本机结果";
                     }
                     UpdateUI();
                 }));
@@ -1199,6 +1402,8 @@ namespace WorkstationNetKit
             FleetSnapshot snap = new FleetSnapshot();
             snap.Total = GetInt(sum, "total", 0);
             snap.OkCount = GetInt(sum, "ok", 0);
+            snap.Pending = GetInt(sum, "pending", 0);
+            snap.Offline = GetInt(sum, "offline", 0);
             snap.Warnings = GetInt(sum, "warnings", 0);
             snap.Errors = GetInt(sum, "errors", 0);
             snap.ElapsedMs = GetInt(root, "elapsed_ms", 0);
@@ -1218,6 +1423,12 @@ namespace WorkstationNetKit
                     hs.Reachable = GetBool(h, "reachable");
                     hs.Ok = GetBool(h, "ok");
                     hs.Status = GetStr(h, "status", "error");
+                    hs.Brief = GetBool(h, "brief");
+                    hs.Local = GetBool(h, "local");
+                    hs.Note = GetStr(h, "note", "");
+                    hs.Access = GetStr(h, "access", "");
+                    hs.Action = GetStr(h, "action", "");
+                    hs.Proof = GetStr(h, "proof", "");
                     hs.Port = GetInt(h, "port", 7897);
                     hs.Listening = GetBool(h, "listening");
                     hs.ControllerOk = GetBool(h, "controller_ok");
@@ -1231,7 +1442,10 @@ namespace WorkstationNetKit
                     hs.TailscaleExit = GetBool(h, "tailscale_exit");
                     hs.RemoteBypassOk = GetBool(h, "remote_bypass_ok");
                     hs.Ipv6Off = GetBool(h, "ipv6_off");
-                    hs.ExpectedCountry = GetStr(h, "expected_country", "");
+                    object facts;
+                    if (h.TryGetValue("presentation", out facts))
+                        hs.LocalState = GetStr(facts as Dictionary<string, object>, "local", "unknown");
+                    if (hs.LocalState == "unconfigured") snap.Unconfigured++;
                     hs.ElapsedMs = GetInt(h, "elapsed_ms", 0);
                     hs.Issues = new List<string>();
                     ArrayList iss = h.ContainsKey("issues") ? h["issues"] as ArrayList : null;
@@ -1242,6 +1456,10 @@ namespace WorkstationNetKit
                     snap.Hosts.Add(hs);
                 }
             }
+            if (snap.Hosts.Count == 0 || snap.Pending < 0 ||
+                GetBool(root, "partial") != (snap.Pending > 0) ||
+                snap.Total != snap.Hosts.Count + snap.Pending ||
+                snap.OkCount + snap.Errors != snap.Hosts.Count) return null;
             return snap;
         }
 
@@ -1249,6 +1467,7 @@ namespace WorkstationNetKit
         {
             if (_isDoctorRefreshing) return;
             _isDoctorRefreshing = true;
+            if (!_isPetMode && _showSettings) UpdateUI();
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1270,13 +1489,11 @@ namespace WorkstationNetKit
 
                         using (Process proc = Process.Start(psi))
                         {
-                            string raw = proc.StandardOutput.ReadToEnd();
-                            proc.StandardError.ReadToEnd();
-                            proc.WaitForExit(15000);
-                            if (!string.IsNullOrEmpty(raw))
-                            {
-                                parsed = ParseDoctorJson(raw.Trim());
-                            }
+                            var output = proc.StandardOutput.ReadToEndAsync();
+                            proc.BeginErrorReadLine();
+                            if (!proc.WaitForExit(15000)) proc.Kill();
+                            else if (proc.ExitCode == 0 && output.Wait(1000))
+                                parsed = ParseDoctorJson(output.Result.Trim());
                         }
                     }
                 }
@@ -1285,10 +1502,7 @@ namespace WorkstationNetKit
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _isDoctorRefreshing = false;
-                    if (parsed != null)
-                    {
-                        _doctor = parsed;
-                    }
+                    _doctor = parsed;
                     UpdateUI();
                 }));
             });
@@ -1335,7 +1549,7 @@ namespace WorkstationNetKit
                     doc.Items.Add(di);
                 }
             }
-            return doc;
+            return doc.Total > 0 && doc.Total == doc.Items.Count ? doc : null;
         }
 
         private void InstallComponent(DoctorItem item)
@@ -1424,37 +1638,18 @@ namespace WorkstationNetKit
             });
         }
 
-        private void OpenWebSetupWizard()
-        {
-            try
-            {
-                string uiScript = System.IO.Path.Combine(_repoDir, "bin", "wnk-ui.py");
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = _pythonExe;
-                psi.Arguments = string.Format("-B \"{0}\" --app --open-setup --config \"{1}\"", uiScript, _configPath);
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                Process.Start(psi);
-                _actionIsError = false;
-                _actionNotice = "已打开本地配置向导（VPS 节点仅存本机 0600，不进 Git）";
-            }
-            catch (Exception ex)
-            {
-                _actionIsError = true;
-                _actionNotice = "打开配置向导失败: " + ex.Message;
-            }
-            UpdateUI();
-        }
-
         private string CompactStatusText()
         {
-            if (_snapshot == null) return "巡检中…";
-            if (_snapshot.Errors > 0) return string.Format("{0}/{1} 告警!", _snapshot.OkCount, _snapshot.Total);
-            if (_snapshot.Warnings > 0) return string.Format("{0}/{1} 提醒", _snapshot.OkCount, _snapshot.Total);
-            string cc = (_snapshot.Hosts.Count > 0) ? _snapshot.Hosts[0].ExpectedCountry : "";
-            return string.IsNullOrEmpty(cc)
-                ? string.Format("{0}/{1} 全绿", _snapshot.OkCount, _snapshot.Total)
-                : string.Format("{0}/{1} {2}", _snapshot.OkCount, _snapshot.Total, cc);
+            if (_snapshot == null) return _isRefreshing ? "巡检中…" : "检查未完成";
+            int healthy = Math.Max(0, _snapshot.OkCount - _snapshot.Warnings);
+            if (_snapshot.Pending > 0) return string.Format("{0}/{1} · {2} {3}", healthy, _snapshot.Total,
+                _snapshot.Pending, _isRefreshing ? "待返回" : "未完成");
+            if (_snapshot.Unconfigured == _snapshot.Total) return "未配置";
+            if (_snapshot.Errors > _snapshot.Offline + _snapshot.Unconfigured) return string.Format("{0}/{1} · 待处理", healthy, _snapshot.Total);
+            if (_snapshot.Offline > 0) return string.Format("{0}/{1} · {2} 离线", healthy, _snapshot.Total, _snapshot.Offline);
+            if (_snapshot.Unconfigured > 0) return string.Format("{0}/{1} · {2} 未配置", healthy, _snapshot.Total, _snapshot.Unconfigured);
+            if (_snapshot.Warnings > 0) return string.Format("{0}/{1} 提醒", healthy, _snapshot.Total);
+            return string.Format("{0}/{1} 检查通过", healthy, _snapshot.Total);
         }
 
         private void UpdateUI()
@@ -1467,7 +1662,7 @@ namespace WorkstationNetKit
                 DrawIcon old = _trayIcon.Icon;
                 _trayIcon.Icon = BuildStatusIcon(mood);
                 if (old != null) old.Dispose();
-                string tip = "workstation-net-kit · " + badge;
+                string tip = (Program.Preview ? "WNK 独立试用 · " : "workstation-net-kit · ") + badge;
                 _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
             }
 
@@ -1476,7 +1671,7 @@ namespace WorkstationNetKit
             if (_isPetMode)
             {
                 if (_pillDot != null) _pillDot.Fill = new SolidColorBrush(MoodWpfColor(mood));
-                if (_pillText != null) _pillText.Text = badge;
+                if (_pillText != null) _pillText.Text = (Program.Preview ? "试用 · " : "") + badge;
                 if (_pillVisual != null)
                 {
                     WpfColor mc = MoodWpfColor(mood);
@@ -1497,89 +1692,7 @@ namespace WorkstationNetKit
             }
             else
             {
-                if (_cardTitle != null)
-                {
-                    _cardTitle.Text = (mood == "happy" ? "结界全绿 · " : (mood == "alert" ? "结界警戒 · " : "结界巡检 · ")) + badge;
-                }
-                if (_cardSub != null) _cardSub.Text = _lastUpdatedText;
-
-                if (_tabMonitorBtn != null && _tabSetupBtn != null)
-                {
-                    _tabMonitorBtn.Content = "状态监控 · " + badge;
-                    string docTag = (_doctor == null) ? "检测中" : string.Format("{0}/{1}", _doctor.ReadyCount, _doctor.Total);
-                    _tabSetupBtn.Content = "环境与安装 · " + docTag;
-
-                    WpfColor activeBg = WpfColor.FromArgb(72, 56, 189, 248);
-                    WpfColor activeBd = WpfColor.FromArgb(180, 56, 189, 248);
-                    WpfColor idleBg = WpfColor.FromArgb(110, 30, 41, 59);
-                    WpfColor idleBd = WpfColor.FromArgb(90, 148, 163, 184);
-
-                    _tabMonitorBtn.Background = new SolidColorBrush(_activeTab == 0 ? activeBg : idleBg);
-                    _tabMonitorBtn.BorderBrush = new SolidColorBrush(_activeTab == 0 ? activeBd : idleBd);
-                    _tabSetupBtn.Background = new SolidColorBrush(_activeTab == 1 ? activeBg : idleBg);
-                    _tabSetupBtn.BorderBrush = new SolidColorBrush(_activeTab == 1 ? activeBd : idleBd);
-                }
-
-                if (_noticeBorder != null && _noticeText != null)
-                {
-                    if (!string.IsNullOrEmpty(_actionNotice))
-                    {
-                        WpfColor nc = _actionIsError ? WpfColor.FromRgb(245, 158, 11) : WpfColor.FromRgb(52, 211, 153);
-                        _noticeBorder.Background = new SolidColorBrush(WpfColor.FromArgb(42, nc.R, nc.G, nc.B));
-                        _noticeBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(130, nc.R, nc.G, nc.B));
-                        _noticeText.Text = _actionNotice;
-                        _noticeBorder.Visibility = Visibility.Visible;
-                    }
-                    else
-                    {
-                        _noticeBorder.Visibility = Visibility.Collapsed;
-                    }
-                }
-
-                if (_cardBubbleBox != null && _cardBubbleText != null)
-                {
-                    if (!string.IsNullOrEmpty(_petBubble))
-                    {
-                        _cardBubbleText.Text = "🐾 " + _petBubble;
-                        _cardBubbleBox.Visibility = Visibility.Visible;
-                    }
-                    else
-                    {
-                        _cardBubbleBox.Visibility = Visibility.Collapsed;
-                    }
-                }
-
-                if (_hostsPanel != null && _setupPanel != null)
-                {
-                    _hostsPanel.Visibility = (_activeTab == 0) ? Visibility.Visible : Visibility.Collapsed;
-                    _setupPanel.Visibility = (_activeTab == 1) ? Visibility.Visible : Visibility.Collapsed;
-
-                    if (_activeTab == 0)
-                    {
-                        _hostsPanel.Children.Clear();
-                        if (_snapshot == null || _snapshot.Hosts.Count == 0)
-                        {
-                            TextBlock loading = new TextBlock();
-                            loading.Text = "正在检测本机代理与防漏门禁…";
-                            loading.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-                            loading.FontSize = 12;
-                            loading.Margin = new Thickness(4, 24, 4, 24);
-                            loading.HorizontalAlignment = HorizontalAlignment.Center;
-                            _hostsPanel.Children.Add(loading);
-                        }
-                        else
-                        {
-                            foreach (HostStatus h in _snapshot.Hosts)
-                            {
-                                _hostsPanel.Children.Add(BuildHostCard(h));
-                            }
-                        }
-                    }
-                    else
-                    {
-                        RebuildSetupPanel();
-                    }
-                }
+                UpdateTide();
             }
         }
 
@@ -1591,39 +1704,26 @@ namespace WorkstationNetKit
             topCard.CornerRadius = new CornerRadius(10);
             topCard.Padding = new Thickness(10, 8, 10, 8);
             topCard.Margin = new Thickness(0, 0, 0, 8);
-            topCard.Background = new SolidColorBrush(WpfColor.FromArgb(145, 30, 41, 59));
-            topCard.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(85, 148, 163, 184));
+            topCard.Background = Dye(0x33312f);
+            topCard.BorderBrush = Dye(0x423f3b);
             topCard.BorderThickness = new Thickness(1);
 
             DockPanel topRow = new DockPanel();
-            Button vpsBtn = new Button();
-            vpsBtn.Content = "填写 VPS";
-            vpsBtn.FontSize = 11;
-            vpsBtn.FontWeight = FontWeights.SemiBold;
-            vpsBtn.Padding = new Thickness(9, 4, 9, 4);
-            vpsBtn.Foreground = System.Windows.Media.Brushes.White;
-            vpsBtn.Background = new SolidColorBrush(WpfColor.FromRgb(14, 165, 233));
-            vpsBtn.BorderThickness = new Thickness(0);
-            vpsBtn.Cursor = Cursors.Hand;
-            vpsBtn.VerticalAlignment = VerticalAlignment.Center;
-            vpsBtn.Click += delegate { OpenWebSetupWizard(); };
-            DockPanel.SetDock(vpsBtn, Dock.Right);
-            topRow.Children.Add(vpsBtn);
-
             StackPanel topTxt = new StackPanel();
             TextBlock t1 = new TextBlock();
             t1.FontSize = 12;
             t1.FontWeight = FontWeights.SemiBold;
             t1.Foreground = System.Windows.Media.Brushes.White;
             t1.Text = (_doctor == null)
-                ? "正在检查本机组件…"
+                ? (_isDoctorRefreshing ? "正在检查本机组件…" : "环境检查未完成")
                 : (_doctor.AllReady
                     ? string.Format("本机环境已全部就绪 ({0}/{1})", _doctor.ReadyCount, _doctor.Total)
                     : string.Format("本机环境就绪 {0}/{1}", _doctor.ReadyCount, _doctor.Total));
             TextBlock t2 = new TextBlock();
             t2.FontSize = 10;
-            t2.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-            t2.Text = "官方源一键安装；VPS 节点仅存本机 0600，不进 Git";
+            t2.Foreground = Muted;
+            t2.Text = "可在本页检查组件，完整设置需要内嵌面板。";
+            t2.TextWrapping = TextWrapping.Wrap;
             topTxt.Children.Add(t1);
             topTxt.Children.Add(t2);
             topRow.Children.Add(topTxt);
@@ -1633,7 +1733,7 @@ namespace WorkstationNetKit
             if (_doctor == null || _doctor.Items == null)
             {
                 TextBlock wait = new TextBlock();
-                wait.Text = "正在扫描 Tailscale / mihomo / ProxyBridge / VPS 节点…";
+                wait.Text = _isDoctorRefreshing ? "正在读取组件状态…" : "未收到环境报告，点右上方刷新重试。";
                 wait.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
                 wait.FontSize = 11.5;
                 wait.Margin = new Thickness(4, 16, 4, 16);
@@ -1659,20 +1759,17 @@ namespace WorkstationNetKit
             card.CornerRadius = new CornerRadius(10);
             card.Padding = new Thickness(10, 7, 10, 7);
             card.Margin = new Thickness(0, 0, 0, 6);
-            card.Background = new SolidColorBrush(WpfColor.FromArgb(135, 30, 41, 59));
-            card.BorderBrush = new SolidColorBrush(item.Ready ? WpfColor.FromArgb(75, 148, 163, 184) : WpfColor.FromArgb(145, dotCol.R, dotCol.G, dotCol.B));
-            card.BorderThickness = new Thickness(1);
+            card.Background = System.Windows.Media.Brushes.Transparent;
+            card.BorderBrush = Dye(0x413e3b);
+            card.BorderThickness = new Thickness(0,0,0,1);
 
             DockPanel row = new DockPanel();
 
             // Right action button or ready chip
             FrameworkElement rightCtrl;
             DoctorItem captured = item;
-            if (item.Id == "vps_nodes")
-            {
-                Button b = MakeActionBtn(item.Ready ? "修改 VPS" : "填写 VPS", !item.Ready);
-                b.Click += delegate { OpenWebSetupWizard(); };
-                rightCtrl = b;
+            if (item.Id == "vps_nodes") {
+                rightCtrl = MakeChip(item.Ready ? "已就绪" : "待配置", dotCol);
             }
             else if (item.Id == "verify_gate")
             {
@@ -1713,15 +1810,17 @@ namespace WorkstationNetKit
 
             StackPanel info = new StackPanel();
             info.Margin = new Thickness(0, 0, 8, 0);
+            info.MaxWidth = 166;
             TextBlock nm = new TextBlock();
             nm.Text = item.Name;
+            nm.TextWrapping = TextWrapping.Wrap;
             nm.FontSize = 11.5;
             nm.FontWeight = FontWeights.SemiBold;
             nm.Foreground = System.Windows.Media.Brushes.White;
             TextBlock det = new TextBlock();
             det.Text = item.Detail;
             det.FontSize = 10;
-            det.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
+            det.Foreground = Muted;
             det.TextWrapping = TextWrapping.Wrap;
             info.Children.Add(nm);
             info.Children.Add(det);
@@ -1734,112 +1833,10 @@ namespace WorkstationNetKit
 
         private static Button MakeActionBtn(string label, bool primary)
         {
-            Button b = new Button();
-            b.Content = label;
-            b.FontSize = 10.5;
-            b.FontWeight = FontWeights.SemiBold;
-            b.Padding = new Thickness(8, 3, 8, 3);
-            b.Foreground = System.Windows.Media.Brushes.White;
-            b.Background = new SolidColorBrush(primary ? WpfColor.FromRgb(14, 165, 233) : WpfColor.FromArgb(190, 51, 65, 85));
-            b.BorderBrush = new SolidColorBrush(primary ? WpfColor.FromRgb(56, 189, 248) : WpfColor.FromArgb(110, 148, 163, 184));
-            b.BorderThickness = new Thickness(1);
-            b.Cursor = Cursors.Hand;
-            return b;
-        }
-
-        private Border BuildHostCard(HostStatus h)
-        {
-            Border card = new Border();
-            card.CornerRadius = new CornerRadius(10);
-            card.Padding = new Thickness(10, 8, 10, 8);
-            card.Margin = new Thickness(0, 0, 0, 7);
-            card.Background = new SolidColorBrush(WpfColor.FromArgb(145, 30, 41, 59));
-            WpfColor bc = h.Ok ? WpfColor.FromArgb(80, 148, 163, 184) : WpfColor.FromArgb(160, 244, 63, 94);
-            card.BorderBrush = new SolidColorBrush(bc);
-            card.BorderThickness = new Thickness(1);
-
-            StackPanel sp = new StackPanel();
-
-            DockPanel top = new DockPanel();
-            StackPanel left = new StackPanel();
-            left.Orientation = Orientation.Horizontal;
-            Ellipse dot = new Ellipse();
-            dot.Width = 8;
-            dot.Height = 8;
-            dot.Margin = new Thickness(0, 0, 6, 0);
-            dot.VerticalAlignment = VerticalAlignment.Center;
-            dot.Fill = new SolidColorBrush(h.Ok ? WpfColor.FromRgb(52, 211, 153) : WpfColor.FromRgb(244, 63, 94));
-            TextBlock nm = new TextBlock();
-            nm.Text = h.Name;
-            nm.FontSize = 12.5;
-            nm.FontWeight = FontWeights.SemiBold;
-            nm.Foreground = System.Windows.Media.Brushes.White;
-            TextBlock os = new TextBlock();
-            os.Text = " " + h.Platform;
-            os.FontSize = 10;
-            os.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-            os.VerticalAlignment = VerticalAlignment.Center;
-            left.Children.Add(dot);
-            left.Children.Add(nm);
-            left.Children.Add(os);
-            DockPanel.SetDock(left, Dock.Left);
-            top.Children.Add(left);
-
-            TextBlock right = new TextBlock();
-            right.FontSize = 10.5;
-            right.FontWeight = FontWeights.SemiBold;
-            right.FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI");
-            if (h.Reachable && h.ControllerOk)
-            {
-                right.Text = string.Format("{0} ({1})", h.PinnedNow, h.AliveNodes);
-                right.Foreground = new SolidColorBrush(h.PinnedOk ? WpfColor.FromRgb(52, 211, 153) : WpfColor.FromRgb(244, 63, 94));
-            }
-            else
-            {
-                right.Text = h.Reachable ? "代理异常" : "离线";
-                right.Foreground = new SolidColorBrush(WpfColor.FromRgb(244, 63, 94));
-            }
-            DockPanel.SetDock(right, Dock.Right);
-            top.Children.Add(right);
-            sp.Children.Add(top);
-
-            WrapPanel chips = new WrapPanel();
-            chips.Margin = new Thickness(0, 6, 0, 0);
-            chips.Children.Add(MakeChip(string.Format(":{0} {1}", h.Port, h.Listening ? "UP" : "DOWN"), h.Listening ? WpfColor.FromRgb(52, 211, 153) : WpfColor.FromRgb(244, 63, 94)));
-            chips.Children.Add(MakeChip(h.FailClosedGroups ? "防漏锁死" : "回退风险", h.FailClosedGroups ? WpfColor.FromRgb(52, 211, 153) : WpfColor.FromRgb(244, 63, 94)));
-            string rLabel = (h.RouterKind == "none" && h.RouterState == "not-configured") ? "系统代理" : string.Format("{0}: {1}", h.RouterKind, h.RouterState);
-            WpfColor rCol = (h.RouterState == "active") ? WpfColor.FromRgb(52, 211, 153) : ((h.RouterState == "not-configured") ? WpfColor.FromRgb(148, 163, 184) : WpfColor.FromRgb(245, 158, 11));
-            chips.Children.Add(MakeChip(rLabel, rCol));
-            sp.Children.Add(chips);
-
-            TextBlock meta = new TextBlock();
-            meta.Margin = new Thickness(0, 5, 0, 0);
-            meta.FontSize = 10;
-            meta.FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI");
-            meta.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
-            meta.Text = string.Format("TS {0}  ·  远控直连 {1}  ·  IPv6 {2}  ·  {3}ms",
-                h.TailscaleExit ? "EXIT!" : h.TailscaleSource,
-                h.RemoteBypassOk ? "✓" : "✗",
-                h.Ipv6Off ? "关" : "开",
-                h.ElapsedMs);
-            sp.Children.Add(meta);
-
-            if (h.Issues != null && h.Issues.Count > 0)
-            {
-                for (int i = 0; i < Math.Min(3, h.Issues.Count); i++)
-                {
-                    TextBlock iss = new TextBlock();
-                    iss.Text = "• " + h.Issues[i];
-                    iss.FontSize = 10.5;
-                    iss.Foreground = new SolidColorBrush(WpfColor.FromRgb(251, 191, 36));
-                    iss.TextWrapping = TextWrapping.Wrap;
-                    iss.Margin = new Thickness(0, 3, 0, 0);
-                    sp.Children.Add(iss);
-                }
-            }
-
-            card.Child = sp;
-            return card;
+            var key = NativeKey(label,74,28,delegate { });
+            key.FontSize=11;
+            if(primary) { key.SetSurface(1,0xece9e2); key.Foreground=Ink; }
+            return key;
         }
 
         private static Border MakeChip(string text, WpfColor col)
@@ -1848,7 +1845,6 @@ namespace WorkstationNetKit
             b.CornerRadius = new CornerRadius(8);
             b.Padding = new Thickness(6, 2, 6, 2);
             b.Margin = new Thickness(0, 0, 5, 3);
-            b.Background = new SolidColorBrush(WpfColor.FromArgb(40, col.R, col.G, col.B));
             TextBlock tb = new TextBlock();
             tb.Text = text;
             tb.FontSize = 10;
@@ -1861,6 +1857,11 @@ namespace WorkstationNetKit
 
     public static class Program
     {
+#if WARD_PREVIEW
+        internal static readonly bool Preview = true;
+#else
+        internal static readonly bool Preview = false;
+#endif
         private static string FindPython(string configured)
         {
             if (!string.IsNullOrEmpty(configured) && File.Exists(configured) && configured.IndexOf("WindowsApps", StringComparison.OrdinalIgnoreCase) < 0)
@@ -1891,6 +1892,7 @@ namespace WorkstationNetKit
             {
                 envRepo,
                 configured,
+                AppDomain.CurrentDomain.BaseDirectory, // unpacked release, no machine-specific launcher file
                 System.IO.Path.Combine(home, "workstation-net-kit"),
                 System.IO.Path.Combine(home, "projects", "workstation-net-kit")
             };
@@ -1909,7 +1911,8 @@ namespace WorkstationNetKit
         public static void Main(string[] args)
         {
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, "Local\\WorkstationNetKit_WardWidget_SingleInstance", out createdNew))
+            string name = Preview ? "Local\\WorkstationNetKit_WardPreview" : "Local\\WorkstationNetKit_WardWidget_SingleInstance";
+            using (Mutex mutex = new Mutex(true, name, out createdNew))
             {
                 if (!createdNew)
                 {
@@ -1949,6 +1952,20 @@ namespace WorkstationNetKit
                     "workstation-net-kit",
                     "ward-widget-prefs.json"
                 );
+                if (Preview)
+                {
+                    if (string.IsNullOrEmpty(cfgRepo) ||
+                        !File.Exists(System.IO.Path.Combine(cfgRepo, "bin", "wnk-fleet-probe.py"))) return;
+                    repoDir = cfgRepo;
+                    string folder = System.IO.Path.Combine(exeDir, "Profile");
+                    Directory.CreateDirectory(folder);
+                    machineCfg = System.IO.Path.Combine(folder, "machine.json");
+                    prefsPath = System.IO.Path.Combine(folder, "preferences.json");
+                    // Per-process only. Do not inherit the daily installation's device roster.
+                    Environment.SetEnvironmentVariable("WNK_CONFIG", machineCfg);
+                    Environment.SetEnvironmentVariable("WNK_FLEET", System.IO.Path.Combine(folder, "fleet.json"));
+                    Environment.SetEnvironmentVariable("WNK_REPO_DIR", repoDir);
+                }
 
                 Application app = new Application();
                 app.ShutdownMode = ShutdownMode.OnMainWindowClose;
