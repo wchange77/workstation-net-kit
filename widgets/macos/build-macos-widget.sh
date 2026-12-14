@@ -13,27 +13,50 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 OUT_DIR="${HOME}/Applications"
 BUNDLE_ID="dev.workstation-net-kit.ward-widget"
 APP_NAME="WardWidget"
+PREVIEW=0
+EXTRA_FLAGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --out) OUT_DIR="$2"; shift 2 ;;
     --bundle-id) BUNDLE_ID="$2"; shift 2 ;;
+    --side-by-side) PREVIEW=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--out DIR] [--bundle-id ID]"
+      echo "Usage: $0 [--out DIR] [--bundle-id ID] [--side-by-side]"
       exit 0
       ;;
     *) echo "Unknown flag: $1" >&2; exit 2 ;;
   esac
 done
 
+if [ "$PREVIEW" = 1 ]; then
+  APP_NAME="WardPreview"
+  BUNDLE_ID="dev.workstation-net-kit.ward-widget.preview"
+  EXTRA_FLAGS+=(-D WARD_PREVIEW)
+  if [ -e "$OUT_DIR" ] || [ -L "$OUT_DIR" ]; then
+    echo "Choose a new --out folder for the trial." >&2; exit 2
+  fi
+  mkdir -m 700 "$OUT_DIR"
+  /usr/bin/python3 -B "$REPO_ROOT/tests/preview_widget.py" --compare "$OUT_DIR/Practice.html"
+fi
+if [ -n "${WNK_MODULE_CACHE:-}" ]; then
+  EXTRA_FLAGS+=(-module-cache-path "$WNK_MODULE_CACHE")
+fi
 APP_BUNDLE="${OUT_DIR%/}/${APP_NAME}.app"
 MACOS_DIR="${APP_BUNDLE}/Contents/MacOS"
 mkdir -p "$MACOS_DIR"
 
 echo "[1/3] Compiling ${APP_NAME}.swift (SwiftUI + AppKit, single-instance guarded)..."
-swiftc -O -parse-as-library \
-  -framework AppKit -framework SwiftUI \
-  "${SCRIPT_DIR}/WardWidget.swift" \
+SURFACE="$REPO_ROOT/widgets/surface/ward_surface"
+OBJECT="$(mktemp -d "${TMPDIR:-/tmp}/wnk-surface.XXXXXXXX")/ward_surface.o"
+# Match LSMinimumSystemVersion even when the SDK defaults to the build host OS.
+MIN_OS="13.0"
+TARGET="$(uname -m)-apple-macosx${MIN_OS}"
+xcrun clang -target "$TARGET" -std=c11 -O2 -c "$SURFACE.c" -o "$OBJECT"
+xcrun swiftc -target "$TARGET" -O -parse-as-library ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
+  -framework AppKit -framework SwiftUI -framework WebKit \
+  -import-objc-header "$SURFACE.h" "$OBJECT" "$SCRIPT_DIR/TidePanel.swift" \
+  "$SCRIPT_DIR/InsidePanel.swift" "${SCRIPT_DIR}/WardWidget.swift" \
   -o "${MACOS_DIR}/${APP_NAME}"
 
 echo "[2/3] Writing Info.plist (LSUIElement=true, WNKRepoDir=${REPO_ROOT})..."
@@ -51,11 +74,11 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>0.4.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>400</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
+  <string>${MIN_OS}</string>
   <key>LSUIElement</key>
   <true/>
   <key>WNKRepoDir</key>
@@ -65,7 +88,8 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "[3/3] Ad-hoc signing ${APP_BUNDLE}..."
-codesign --force --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+codesign --force --sign - "$APP_BUNDLE"
+codesign --verify "$APP_BUNDLE"
 
 cat <<EOF
 

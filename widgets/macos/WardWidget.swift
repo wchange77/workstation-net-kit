@@ -13,13 +13,24 @@ import SwiftUI
 //   5. Zero side-effect verification via `/usr/bin/python3 bin/wnk-fleet-probe.py` (never invokes Tailscale.app).
 
 struct FleetSummary: Decodable {
+    var healthy: Int { max(0, ok - warnings) }
     let total: Int
     let ok: Int
     let warnings: Int
     let errors: Int
+    let pending: Int?
+    let offline: Int?
+    let presentation: [String: Int]?
+    var unconfigured: Int { presentation?["unconfigured"] ?? 0 }
+    var hasErrors: Bool { errors > (offline ?? 0) + unconfigured }
 }
 
 struct FleetHost: Decodable, Identifiable {
+    struct Facts: Decodable { let local: String }
+    let presentation: Facts?
+    var needsSetup: Bool { presentation?.local == "unconfigured" }
+    var hasReadings: Bool { reachable && !needsSetup && presentation?.local != "unknown" }
+    var urgency: Int { !reachable || !ok ? 0 : (status == "warn" ? 1 : 2) }
     let id: String
     let name: String
     let platform: String
@@ -45,12 +56,24 @@ struct FleetHost: Decodable, Identifiable {
     let tailscale_exit: Bool
     let remote_bypass_ok: Bool
     let ipv6_off: Bool
-    let expected_country: String
     let issues: [String]
     let elapsed_ms: Int
+    let local: Bool?
+    let access: String?
+    let note: String?
+    let brief: Bool?
+    let action: String?
+    let proof: String?
+    var repairable: Bool {
+        guard let proof, !ok, reachable, access == "local" || access == "paired",
+              action == "start" || action == "restore" else { return false }
+        return id.range(of: #"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\z"#, options: .regularExpression) != nil &&
+            proof.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil
+    }
 }
 
 struct FleetReport: Decodable {
+    let partial: Bool?
     let mode: String
     let collected_at: Double
     let elapsed_ms: Int
@@ -118,25 +141,74 @@ enum PetMood {
     case alert
 }
 
+let actorLabels = ["深海猫", "侧脸巡线员", "晴空巡线员", "灯塔", "星夜猫"]
+#if WARD_PREVIEW
+let sideBySide = true
+#else
+let sideBySide = false
+#endif
+
 @MainActor
 final class WardStore: ObservableObject {
+    enum Page: String { case overview, setup, fleet }
+    @Published private(set) var insideURL: URL?
+    @Published private(set) var panelFailure: String?
+    private var panelProc: Process?
+    private var panelInput: Pipe?
+    var insidePID: Int32? { panelProc?.processIdentifier }
+    @Published var headerActor: Int = {
+        let actor = UserDefaults.standard.object(forKey: "wnk.ward.actor") as? Int ?? 1
+        return actorLabels.indices.contains(actor) ? actor : 1
+    }() {
+        didSet {
+            #if !WARD_SMOKE
+            UserDefaults.standard.set(headerActor, forKey: "wnk.ward.actor")
+            #endif
+        }
+    }
     @Published var report: FleetReport?
+    @Published var activeID: String?
+    @Published var historyOpen = false
+    private(set) var samples: [FleetReport] = []
+    var active: FleetHost? {
+        report?.hosts.first { $0.id == activeID } ?? report?.hosts.first
+    }
+    var ratio: Double? {
+        guard let report, report.partial != true, report.summary.total > 0 else { return nil }
+        return Double(report.summary.healthy) / Double(report.summary.total)
+    }
+    func choose(_ id: String) {
+        guard phase == .idle else { return }
+        activeID = id
+        receipt = nil
+        actionNotice = nil
+        historyOpen = false
+        looksOpen = false
+    }
     @Published var isRefreshing = false
     @Published var lastUpdatedText = "巡检结界中…"
     @Published var actionNotice: String?
     @Published var actionIsError = false
+    enum Phase { case idle, checking, ready, sent }
+    @Published private(set) var phase: Phase = .idle
+    @Published var looksOpen = false
+    @Published private var receipt: String?
+    private var input: Pipe?
+    private var target: FleetHost?
     @Published var isPinned = true {
         didSet { onPinChanged?(isPinned) }
     }
-    @Published var isPetMode: Bool = (UserDefaults.standard.object(forKey: "wnk.ward.petMode") as? Bool) ?? true {
+    @Published var isPetMode: Bool = (UserDefaults.standard.object(forKey: "wnk.ward.petMode") as? Bool) ?? !sideBySide {
         didSet {
+            #if !WARD_SMOKE
             UserDefaults.standard.set(isPetMode, forKey: "wnk.ward.petMode")
-            onModeChanged?(isPetMode)
+            #endif
+            if isPetMode { cancelRepair(); closeInside(); historyOpen = false; looksOpen = false }
+            onModeChanged?()
         }
     }
     @Published var isWindowVisible = true
-    @Published var expandedHostID: String?
-    @Published var selectedTab: Int = 0
+    @Published var selectedTab = 0
     @Published var doctor: DoctorReport?
     @Published var isDoctorRefreshing = false
     @Published var installingComponent: String?
@@ -147,61 +219,84 @@ final class WardStore: ObservableObject {
     // Interactive pet state
     @Published var isPetted = false
     @Published var petBubbleText: String?
-    @Published var heartBurstCount = 0
 
     var onPinChanged: ((Bool) -> Void)?
-    var onModeChanged: ((Bool) -> Void)?
-    var onSummaryChanged: ((FleetSummary?, String) -> Void)?
+    var onModeChanged: (() -> Void)?
+    var panelSize: NSSize {
+        if isPetMode { return NSSize(width: 196, height: 214) }
+        return NSSize(width: 356, height: 530)
+    }
+    var onSummaryChanged: (() -> Void)?
 
     private let visibleInterval: TimeInterval = 30.0
     private let hiddenInterval: TimeInterval = 120.0
     private let staleThreshold: TimeInterval = 10.0
+    var updateCaption: String {
+        guard let report, report.partial != true else { return lastUpdatedText }
+        let interval = isWindowVisible ? visibleInterval : hiddenInterval
+        return lastUpdatedText + " · \(Int(interval))s"
+    }
+
     private var timer: Timer?
     private var petResetWork: DispatchWorkItem?
     private var lastSuccessTime: Date?
     private var happyLineIndex = 0
 
     private let happyLines = [
-        "结界稳稳哒～放心开工！",
-        "摸摸头♡ 出口锁死零泄漏～",
-        "本喵巡逻完毕，全线绿灯✨",
-        "节点健康在线，继续加油喵～",
+        "这次检查通过啦，伸个懒腰吧。",
+        "岬灯亮着，我在这里陪你。",
+        "本机检查和出口实测分开记录哦。",
+        "巡线结束，记得让眼睛歇一会儿。",
     ]
 
     var mood: PetMood {
-        guard let s = report?.summary else { return .loading }
-        if s.errors > 0 || s.ok < s.total { return .alert }
+        guard let s = report?.summary else { return isRefreshing ? .loading : .warn }
+        if (s.pending ?? 0) > 0 && s.errors == 0 { return isRefreshing ? .loading : .warn }
+        if s.hasErrors { return .alert }
+        if s.errors > 0 || s.ok < s.total { return .warn }
         if s.warnings > 0 { return .warn }
         return .happy
     }
 
     var compactBadgeText: String {
-        guard let s = report?.summary else { return "巡检中…" }
-        if s.errors > 0 { return "\(s.ok)/\(s.total) 告警!" }
-        if s.warnings > 0 { return "\(s.ok)/\(s.total) 提醒" }
-        let cc = report?.hosts.first?.expected_country ?? ""
-        return cc.isEmpty ? "\(s.ok)/\(s.total) 全绿" : "\(s.ok)/\(s.total) \(cc)"
+        guard let s = report?.summary else { return isRefreshing ? "巡检中…" : "检查未完成" }
+        if let pending = s.pending, pending > 0 {
+            return "\(s.healthy)/\(s.total) · \(pending) \(isRefreshing ? "待返回" : "未完成")"
+        }
+        if s.hasErrors { return "\(s.healthy)/\(s.total) · 待处理" }
+        if s.unconfigured == s.total { return "未配置" }
+        if let offline = s.offline, offline > 0 { return "\(s.healthy)/\(s.total) · \(offline) 离线" }
+        if s.unconfigured > 0 { return "\(s.healthy)/\(s.total) · \(s.unconfigured) 未配置" }
+        if s.warnings > 0 { return "\(s.healthy)/\(s.total) 提醒" }
+        return "\(s.healthy)/\(s.total) 检查通过"
     }
 
     func petMascot() {
         petResetWork?.cancel()
         isPetted = true
-        heartBurstCount += 1
         switch mood {
         case .happy:
             if let doc = doctor, !doc.summary.all_ready {
-                petBubbleText = "还有 \(doc.summary.total - doc.summary.ready) 项环境未就绪，点下方胶囊切到「环境与安装」一键搞定喵～"
+                petBubbleText = "还有 \(doc.summary.total - doc.summary.ready) 项待配置，点「设置」查看。"
             } else {
                 let line = happyLines[happyLineIndex % happyLines.count]
                 happyLineIndex += 1
                 petBubbleText = line
             }
         case .warn:
-            petBubbleText = "有一点小提醒喵，点下面看看～"
+            if report == nil {
+                petBubbleText = "没有收到检查结果，点刷新再试一次。"
+            } else if report?.summary.unconfigured == report?.summary.total {
+                petBubbleText = "打开「设置」，完成本机配置。"
+            } else if (report?.summary.offline ?? 0) > 0 {
+                petBubbleText = "有设备没有回应，稍后可以再刷新。"
+            } else {
+                petBubbleText = "有一处需要留意。点开看检查依据。"
+            }
         case .alert:
-            petBubbleText = "喵呜！有阻断告警，快点展开修好！"
+            petBubbleText = "有检查未通过，点开看原因。"
         case .loading:
-            petBubbleText = "正在竖起耳朵听结界信号…"
+            petBubbleText = "还在等检查结果，稍等一下。"
         }
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
@@ -221,12 +316,15 @@ final class WardStore: ObservableObject {
     }
 
     func stop() {
+        cancelRepair()
+        closeInside()
         timer?.invalidate()
         timer = nil
         petResetWork?.cancel()
     }
 
     func setWindowVisible(_ visible: Bool) {
+        if !visible { cancelRepair(); closeInside() }
         isWindowVisible = visible
         rescheduleTimer()
         if visible {
@@ -253,6 +351,9 @@ final class WardStore: ObservableObject {
         if let envRepo = ProcessInfo.processInfo.environment["WNK_REPO_DIR"], !envRepo.isEmpty {
             candidates.append(envRepo)
         }
+        if let resources = Bundle.main.resourceURL {
+            candidates.append(resources.appendingPathComponent("kit").path)
+        }
         if let plistRepo = Bundle.main.object(forInfoDictionaryKey: "WNKRepoDir") as? String, !plistRepo.isEmpty {
             candidates.append(plistRepo)
         }
@@ -263,6 +364,15 @@ final class WardStore: ObservableObject {
         return candidates.first(where: { fm.isReadableFile(atPath: ($0 as NSString).appendingPathComponent("bin/wnk-fleet-probe.py")) })
     }
 
+    private static func art(_ file: String, _ width: Int, _ height: Int) -> NSImage? {
+        guard let folder = resolveRepoDir(),
+              let image = NSImage(contentsOfFile: folder + "/widgets/" + file),
+              let bitmap = image.representations.first,
+              bitmap.pixelsWide == width, bitmap.pixelsHigh == height else { return nil }
+        return image
+    }
+    static let poses = art("ward-poses.png", 512, 512 * actorLabels.count)
+    static let pin = art("ward-pin.png", 132, 160)
     private static func resolveConfigPath() -> String {
         if let envCfg = ProcessInfo.processInfo.environment["WNK_CONFIG"], !envCfg.isEmpty {
             return (envCfg as NSString).expandingTildeInPath
@@ -285,13 +395,159 @@ final class WardStore: ObservableObject {
         }
     }
 
+    // Finder launches have a minimal PATH. Never resolve Python against the current directory.
+    nonisolated private static var pythonExecutable: URL {
+        let candidates = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+        let path = candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return URL(fileURLWithPath: path ?? candidates[0])
+    }
+
+    var candidates: [FleetHost] {
+        guard !sideBySide, phase == .idle, !isRefreshing, installingComponent == nil,
+              let report, report.partial != true else { return [] }
+        return report.hosts.filter(\.repairable)
+    }
+
+    var dockNote: String {
+        if phase != .idle, let host = target {
+            if phase == .checking { return host.name + " · 正在核对故障…" }
+            if phase == .sent { return host.name + " · 正在修复并复查…" }
+            return host.name + (host.action == "start" ? " · 启动已停止的代理服务？" : " · 恢复上次的网络与浏览器设置？")
+        }
+        if let receipt { return receipt }
+        if let notice = actionNotice { return notice }
+        if isRefreshing { return "正在连接设备…" }
+        if sideBySide { return "独立试用 · 不操作日用设备" }
+        guard let host = active, report?.partial != true else { return "检查未完成，请重新连接。" }
+        if host.needsSetup { return "请在设置中完成本机配置。" }
+        if !host.reachable { return "未连接，请检查设备状态。" }
+        if host.ok && host.status != "warn" { return "检查通过，无需修复" }
+        return host.note ?? "需要本机检查。"
+    }
+
+    func openCat() {
+        isPetMode = false
+        if lastSuccessTime.map({ Date().timeIntervalSince($0) > staleThreshold }) ?? true { refresh() }
+    }
+
+    func connectDevices() {
+        guard phase == .idle, !isRefreshing else { return }
+        receipt = nil
+        actionNotice = nil
+        selectedTab = 0
+        looksOpen = false
+        historyOpen = false
+        refresh()
+    }
+
+    func toggleLooks() {
+        guard phase == .idle else { return }
+        selectedTab = 0
+        historyOpen = false
+        looksOpen.toggle()
+    }
+
+    func repairOne() {
+        guard phase == .idle else { return }
+        selectedTab = 0
+        looksOpen = false
+        receipt = nil
+        let eligible = candidates
+        historyOpen = false
+        if eligible.count == 1 { prepareRepair(eligible[0]) }
+        else if let host = active, host.repairable { prepareRepair(host) }
+        else if !eligible.isEmpty { receipt = "请先选择需要修复的设备。" }
+    }
+
+    func prepareRepair(_ host: FleetHost) {
+        guard let proof = host.proof, let repo = Self.resolveRepoDir(), !isPetMode, isWindowVisible,
+              candidates.contains(where: { $0.id == host.id && $0.proof == proof }) else { return }
+        let proc = Process(), output = Pipe(), channel = Pipe()
+        proc.executableURL = Self.pythonExecutable
+        proc.arguments = ["-B", repo + "/bin/wnk-dock.py", "--config", Self.resolveConfigPath(),
+                          "--repair", host.id, proof]
+        proc.standardOutput = output
+        proc.standardInput = channel
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { receipt = "暂时无法核对故障，请重新连接"; return }
+        input = channel
+        target = host
+        activeID = host.id
+        historyOpen = false
+        looksOpen = false
+        phase = .checking
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var buffer = Data(), result = ""
+            let reader = output.fileHandleForReading
+            // The helper keeps its stdout open after 'ready'. Do not wait
+            // for a full buffer while it is waiting for the user's choice.
+            while true {
+                let data = reader.availableData
+                if data.isEmpty { break }
+                buffer.append(data)
+                if buffer.count > 128 { break }
+                while let newline = buffer.firstIndex(of: 10) {
+                    let line = String(decoding: buffer[..<newline], as: UTF8.self)
+                    buffer.removeSubrange(...newline)
+                    if line == "ready" {
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.input === channel, self.phase == .checking else { return }
+                            if self.isWindowVisible && !self.isPetMode { self.phase = .ready }
+                            else { self.cancelRepair() }
+                        }
+                    } else { result = line }
+                }
+            }
+            proc.waitUntilExit()
+            let reply = proc.terminationStatus == 0 ? result : ""
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.input === channel else { return }
+                let sent = self.phase == .sent
+                try? channel.fileHandleForWriting.close()
+                self.input = nil
+                self.target = nil
+                let summary: String
+                switch reply {
+                case "verified" where sent: summary = "修复完成，复查通过"
+                case "stale": summary = "状态已变，请重新检查"
+                case "expired": summary = "确认已过期，未执行"
+                case "failed": summary = "修复未完成"
+                case "incomplete": summary = "复查仍有问题，请在设备上检查"
+                case "cancelled": summary = "已取消"
+                default: summary = sent ? "结果未确认，请先复查，不要重复提交" : "预检未完成，未执行"
+                }
+                self.receipt = host.name + " · " + summary
+                self.phase = .idle
+                self.refresh()
+            }
+        }
+    }
+
+    func confirmRepair() {
+        guard phase == .ready, isWindowVisible, !isPetMode, let input else { return }
+        phase = .sent
+        try? input.fileHandleForWriting.write(contentsOf: Data("confirm\n".utf8))
+        try? input.fileHandleForWriting.close()
+    }
+
+    func cancelRepair() {
+        guard phase == .ready || phase == .checking else { return }
+        try? input?.fileHandleForWriting.close()
+        input = nil
+        target = nil
+        receipt = "已取消，未作更改"
+        phase = .idle
+    }
+
     func refresh() {
-        guard !isRefreshing else { return }
+        guard !isRefreshing, phase == .idle else { return }
         reloadLocalOptions()
         guard let repoDir = Self.resolveRepoDir() else {
-            lastUpdatedText = "Set WNK_REPO_DIR"
+            report = nil
+            onSummaryChanged?()
+            lastUpdatedText = "未找到本机检查程序"
             actionIsError = true
-            actionNotice = "Cannot locate bin/wnk-fleet-probe.py"
+            actionNotice = "请核对工作站工具的安装位置。"
             return
         }
         let scriptPath = (repoDir as NSString).appendingPathComponent("bin/wnk-fleet-probe.py")
@@ -300,54 +556,85 @@ final class WardStore: ObservableObject {
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            proc.arguments = [scriptPath, "--config", cfgPath]
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            proc.standardOutput = outPipe
-            proc.standardError = errPipe
+            proc.executableURL = Self.pythonExecutable
+            proc.arguments = ["-B", scriptPath, "--config", cfgPath, "--progress"] + (sideBySide ? [] : ["--dock"])
+            let output = Pipe()
+            proc.standardOutput = output
+            proc.standardError = FileHandle.nullDevice
             proc.standardInput = FileHandle.nullDevice
-
-            var outData = Data()
-            var errMsg: String?
+            let watchdog = DispatchWorkItem {
+                if proc.isRunning { proc.terminate() }
+            }
+            var didStart = false
+            var final: FleetReport?
+            var local: FleetReport?
             do {
                 try proc.run()
-                let group = DispatchGroup()
-                group.enter()
-                DispatchQueue.global(qos: .utility).async {
-                    outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                    let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                    proc.waitUntilExit()
-                    if proc.terminationStatus != 0 {
-                        errMsg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                didStart = true
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 22, execute: watchdog)
+                defer { watchdog.cancel() }
+                let decoder = JSONDecoder()
+                var buffer = Data()
+                while true {
+                    let chunk = output.fileHandleForReading.availableData
+                    if chunk.isEmpty { break }
+                    buffer.append(chunk)
+                    while let end = buffer.firstIndex(of: 10) {
+                        let row = try decoder.decode(FleetReport.self, from: buffer[..<end])
+                        buffer.removeSubrange(...end)
+                        let pending = row.summary.pending ?? 0
+                        guard !row.hosts.isEmpty, pending >= 0, final == nil,
+                              row.summary.total >= row.hosts.count, row.summary.total - row.hosts.count == pending,
+                              row.summary.ok >= 0, row.summary.ok <= row.hosts.count,
+                              row.summary.errors == row.hosts.count - row.summary.ok,
+                              (row.partial == true) == (pending > 0) else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        if pending == 0 {
+                            final = row
+                        } else {
+                            local = row
+                            DispatchQueue.main.async { [weak self] in
+                                guard let self, self.isRefreshing else { return }
+                                if self.report == nil || self.report?.partial == true { self.report = row }
+                                self.lastUpdatedText = "已收到本机结果，等待其他设备…"
+                                self.onSummaryChanged?()
+                            }
+                        }
                     }
-                    group.leave()
                 }
-                if group.wait(timeout: .now() + .seconds(15)) == .timedOut {
-                    proc.terminate()
-                    errMsg = "probe timed out (15s)"
-                }
+                proc.waitUntilExit()
+                if proc.terminationStatus != 0 || !buffer.isEmpty { final = nil }
             } catch {
-                errMsg = error.localizedDescription
+                if proc.isRunning { proc.terminate() }
+                final = nil
             }
 
-            let decoded = try? JSONDecoder().decode(FleetReport.self, from: outData)
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async { [weak self, final, local, didStart] in
                 guard let self else { return }
                 self.isRefreshing = false
-                if let decoded {
-                    self.report = decoded
+                self.report = final ?? local
+                if let final {
                     let now = Date()
                     self.lastSuccessTime = now
+                    let prior = self.samples.last
+                    self.samples.append(final)
+                    if self.samples.count > 18 { self.samples.removeFirst() }
+                    let previous = final.hosts.first { $0.id == self.activeID }
+                    let fault = final.hosts.first(where: { $0.repairable }) ?? final.hosts.first(where: { !$0.ok })
+                    let fresh = fault != nil && prior?.hosts.contains(where: { !$0.ok && $0.id == fault?.id }) != true
+                    if previous == nil || (fresh && previous?.ok == true) {
+                        self.activeID = (fault ?? final.hosts.first)?.id
+                    }
                     let fmt = DateFormatter()
                     fmt.dateFormat = "HH:mm:ss"
-                    let cadence = self.isWindowVisible ? "30s" : "120s"
-                    self.lastUpdatedText = "\(fmt.string(from: now)) · \(cadence) · \(decoded.elapsed_ms)ms"
-                    let country = decoded.hosts.first?.expected_country ?? ""
-                    self.onSummaryChanged?(decoded.summary, country)
+                    self.lastUpdatedText = "\(fmt.string(from: now)) · \(final.elapsed_ms)ms"
+                } else if !didStart {
+                    self.lastUpdatedText = "检查程序未能启动，请核对 Python"
                 } else {
-                    self.lastUpdatedText = "巡检异常: \(errMsg ?? "输出不可读")"
+                    self.lastUpdatedText = local == nil ? "未收到有效报告，请刷新" : "部分设备未返回，保留本机结果"
                 }
+                self.onSummaryChanged?()
             }
         }
     }
@@ -364,7 +651,7 @@ final class WardStore: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            proc.executableURL = Self.pythonExecutable
             proc.arguments = [guardScript, "--config", cfgPath, "--"] + cmd
             let outPipe = Pipe()
             let errPipe = Pipe()
@@ -411,39 +698,39 @@ final class WardStore: ObservableObject {
 
     func refreshDoctor() {
         guard !isDoctorRefreshing else { return }
-        guard let repoDir = Self.resolveRepoDir() else { return }
+        guard let repoDir = Self.resolveRepoDir() else { doctor = nil; return }
         let scriptPath = (repoDir as NSString).appendingPathComponent("bin/wnk-env.py")
-        guard FileManager.default.isReadableFile(atPath: scriptPath) else { return }
+        guard FileManager.default.isReadableFile(atPath: scriptPath) else { doctor = nil; return }
         let cfgPath = Self.resolveConfigPath()
         isDoctorRefreshing = true
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            proc.executableURL = Self.pythonExecutable
             proc.arguments = ["-B", scriptPath, "doctor", "--config", cfgPath]
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            proc.standardOutput = outPipe
-            proc.standardError = errPipe
+            let output = Pipe()
+            proc.standardOutput = output
+            proc.standardError = FileHandle.nullDevice
             proc.standardInput = FileHandle.nullDevice
-
-            var outData = Data()
+            let watchdog = DispatchWorkItem {
+                if proc.isRunning { proc.terminate() }
+            }
+            var decoded: DoctorReport?
             do {
                 try proc.run()
-                outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                _ = errPipe.fileHandleForReading.readDataToEndOfFile()
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15, execute: watchdog)
+                defer { watchdog.cancel() }
+                let data = output.fileHandleForReading.readDataToEndOfFile()
                 proc.waitUntilExit()
-            } catch {
-                // ignore and keep previous doctor state
-            }
-
-            let decoded = try? JSONDecoder().decode(DoctorReport.self, from: outData)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.isDoctorRefreshing = false
-                if let decoded {
-                    self.doctor = decoded
+                if proc.terminationStatus == 0 {
+                    let report = try JSONDecoder().decode(DoctorReport.self, from: data)
+                    if !report.items.isEmpty && report.items.count == report.summary.total { decoded = report }
                 }
+            } catch { decoded = nil }
+
+            DispatchQueue.main.async { [weak self, decoded] in
+                self?.isDoctorRefreshing = false
+                self?.doctor = decoded
             }
         }
     }
@@ -478,7 +765,7 @@ final class WardStore: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            proc.executableURL = Self.pythonExecutable
             proc.arguments = ["-B", scriptPath, "install", comp, "--config", cfgPath]
             let outPipe = Pipe()
             let errPipe = Pipe()
@@ -515,30 +802,94 @@ final class WardStore: ObservableObject {
         }
     }
 
-    func openWebSetupWizard() {
-        guard let repoDir = Self.resolveRepoDir() else { return }
-        let uiScript = (repoDir as NSString).appendingPathComponent("bin/wnk-ui.py")
-        guard FileManager.default.isReadableFile(atPath: uiScript) else {
-            actionIsError = true
-            actionNotice = "未找到 bin/wnk-ui.py"
-            return
+    func closeInside() {
+        guard selectedTab == 1 || panelProc != nil else { return }
+        releasePanel()
+        selectedTab = 0
+        panelFailure = nil
+    }
+
+    private func releasePanel() {
+        insideURL = nil
+        panelProc = nil
+        panelInput?.fileHandleForWriting.closeFile()
+        panelInput = nil
+    }
+
+    func panelFailed() {
+        guard selectedTab == 1 else { return }
+        releasePanel()
+        panelFailure = "本机面板暂时不可用，请返回后重试。"
+    }
+
+    func openInside(_ section: Page = .overview) {
+        guard phase == .idle, selectedTab == 0, !isPetMode else { return }
+        historyOpen = false
+        looksOpen = false
+        selectedTab = 1
+        guard let repo = Self.resolveRepoDir() else { panelFailed(); return }
+        let cfg = Self.resolveConfigPath()
+        let proc = Process(), owner = Pipe(), output = Pipe()
+        proc.executableURL = Self.pythonExecutable
+        var args = ["-B", repo + "/bin/wnk-ui.py", "--embedded", "--config", cfg]
+        if sideBySide {
+            args += ["--state-dir", (cfg as NSString).deletingLastPathComponent + "/recovery"]
         }
-        let cfgPath = Self.resolveConfigPath()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            proc.arguments = ["-B", uiScript, "--app", "--open-setup", "--config", cfgPath]
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-            proc.standardInput = FileHandle.nullDevice
-            try? proc.run()
+        proc.arguments = args
+        proc.standardInput = owner
+        proc.standardOutput = output
+        proc.standardError = FileHandle.nullDevice
+        proc.terminationHandler = { [weak self] ended in
+            DispatchQueue.main.async {
+                if self?.panelProc === ended { self?.panelFailed() }
+            }
         }
-        actionIsError = false
-        actionNotice = "已打开本地配置向导（VPS 节点仅存本机 0600，不进 Git）"
+        panelProc = proc
+        panelInput = owner
+        do { try proc.run() } catch { panelFailed(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            if self?.panelProc === proc && self?.insideURL == nil { self?.panelFailed() }
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let line = String(data: output.fileHandleForReading.availableData, encoding: .ascii) ?? ""
+            let fields = line.dropLast().split(separator: " ", omittingEmptySubsequences: false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panelProc === proc else { return }
+                guard proc.isRunning, line.last == "\n", fields.count == 3,
+                      fields[0] == "WNK-EMBED/1", fields[1] == String(proc.processIdentifier),
+                      let port = UInt16(fields[2]), port > 0, String(port) == fields[2] else {
+                    self.panelFailed()
+                    return
+                }
+                self.insideURL = URL(string:"http://127.0.0.1:\(port)/?panel=1&role=\(self.headerActor)#\(section.rawValue)")
+            }
+        }
     }
 }
 
 // MARK: - Cute Animated Chibi Cyber-Cat Spirit Mascot ("Kekkai-Neko")
+
+private struct WardPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let scale: CGFloat = reduced || !enabled ? 1 : configuration.isPressed ? 0.94 : hovering ? 1.035 : 1
+        return configuration.label
+            .opacity(enabled ? 1 : 0.5)
+            .scaleEffect(scale)
+            .overlay(alignment: .topTrailing) {
+                if !reduced && enabled, let pin = WardStore.pin {
+                    Image(nsImage: pin).resizable().scaledToFit().frame(width: 15, height: 18)
+                        .offset(x: 5, y: -7).allowsHitTesting(false).accessibilityHidden(true)
+                        .opacity(configuration.isPressed ? 1 : 0)
+                }
+            }
+            .animation(reduced ? nil : .spring(response: 0.22, dampingFraction: 0.72), value: scale)
+            .onHover { hovering = $0 }
+    }
+}
 
 struct WardMascotView: View {
     let mood: PetMood
@@ -547,13 +898,16 @@ struct WardMascotView: View {
     let isActive: Bool
     let size: CGFloat
     let onTap: () -> Void
+    var actor: Int = 0
 
-    @State private var bobUp = false
-    @State private var isBlinking = false
-    @State private var tailRight = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var heartFloat = false
+    @State private var look = CGPoint.zero
 
-    private let blinkTimer = Timer.publish(every: 4.1, on: .main, in: .common).autoconnect()
+    static func gaze(_ point: CGPoint, size: CGFloat) -> CGPoint {
+        CGPoint(x: max(-1, min(1, 2 * point.x / size - 1)),
+                y: max(-1, min(1, 2 * point.y / size - 1)))
+    }
 
     private var haloColor: Color {
         switch mood {
@@ -570,12 +924,43 @@ struct WardMascotView: View {
     private var inkColor: Color { Color(red: 0.13, green: 0.18, blue: 0.29) }
 
     var body: some View {
-        ZStack {
+        let moving = isActive && !reduceMotion
+        Button(action: onTap) {
+            TimelineView(.animation(minimumInterval: 0.11, paused: !moving)) { tick in
+                mascot(at: moving ? tick.date.timeIntervalSinceReferenceDate : 0)
+            }
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+        }
+        .buttonStyle(WardPress())
+        .accessibilityLabel(WardStore.poses == nil ? "和岬灯猫打招呼" : actorLabels[actor] + " · 点击互动")
+        .onContinuousHover { phase in
+            guard moving else { look = .zero; return }
+            switch phase {
+            case .active(let point): look = Self.gaze(point, size: size)
+            case .ended: look = .zero
+            }
+        }
+        .onBoolChange(moving) { if !$0 { look = .zero } }
+        .onBoolChange(isPetted) { petted in
+            heartFloat = false
+            if petted && moving {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { heartFloat = true }
+            }
+        }
+    }
+
+    private func mascot(at t: Double) -> some View {
+        let swing = sin(t * .pi / 1.8)
+        let bob = sin(t * .pi / 2.4)
+        let isBlinking = mood != .alert && t.truncatingRemainder(dividingBy: 4.1) > 3.92
+        let rotation = isRefreshing ? t.truncatingRemainder(dividingBy: 2.2) * 360 / 2.2 : swing * 12
+        return ZStack {
             // Soft outer guardian aura
             Circle()
                 .fill(haloColor.opacity(mood == .alert ? 0.24 : 0.15))
                 .frame(width: size * 0.96, height: size * 0.96)
-                .scaleEffect(bobUp ? 1.04 : 0.96)
+                .scaleEffect(1 + bob * 0.04)
 
             // Dashed hex/ring guardian halo
             Circle()
@@ -584,19 +969,26 @@ struct WardMascotView: View {
                     style: StrokeStyle(lineWidth: max(1.3, size * 0.022), dash: [size * 0.08, size * 0.05])
                 )
                 .frame(width: size * 0.90, height: size * 0.90)
-                .rotationEffect(.degrees(isRefreshing ? 360 : (tailRight ? 12 : -12)))
-                .animation(
-                    isRefreshing
-                        ? .linear(duration: 2.2).repeatForever(autoreverses: false)
-                        : .easeInOut(duration: 2.8).repeatForever(autoreverses: true),
-                    value: isRefreshing ? 1 : (tailRight ? 1 : 0)
-                )
+                .rotationEffect(.degrees(rotation))
 
-            // Vector chibi cyber-cat spirit
+            // One pose sheet, rendered from the same rigs as the interactive panel.
+            // No new timers. Keep the original vector art for a missing sheet.
             Canvas { ctx, canvasSize in
                 let w = canvasSize.width
                 let h = canvasSize.height
                 let s = min(w, h) / 100.0
+                if let sheet = WardStore.poses {
+                    let ix = Int(look.x.rounded()) + 1, iy = Int(look.y.rounded()) + 1
+                    let index = reduceMotion || !isActive ? 15 : isPetted ? 12 + ix : isBlinking ? 9 + ix : iy * 3 + ix
+                    let tile = index + actor * 16
+                    let d = 80 * s
+                    ctx.translateBy(x: w / 2, y: h / 2)
+                    if isActive && !reduceMotion { ctx.rotate(by: .degrees(look.x * 5)) }
+                    ctx.clip(to: Path(ellipseIn: CGRect(x: -d/2, y: -d/2, width: d, height: d)))
+                    ctx.draw(Image(nsImage: sheet), in: CGRect(x: -(CGFloat(tile%4)+0.5)*d,
+                        y: -(CGFloat(tile/4)+0.5)*d, width: d*4, height: d*CGFloat(4*actorLabels.count)))
+                    return
+                }
                 let ox = (w - 100 * s) / 2
                 let oy = (h - 100 * s) / 2
                 func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
@@ -606,8 +998,8 @@ struct WardMascotView: View {
 
                 // 1. Swaying cat tail
                 var tail = Path()
-                let tailTipX: CGFloat = tailRight ? 88 : 80
-                let tailTipY: CGFloat = tailRight ? 54 : 60
+                let tailTipX: CGFloat = 84 + 4 * swing
+                let tailTipY: CGFloat = 57 - 3 * swing
                 tail.move(to: pt(66, 77))
                 tail.addQuadCurve(to: pt(tailTipX, tailTipY), control: pt(85, 76))
                 ctx.stroke(tail, with: .color(furColor), style: StrokeStyle(lineWidth: 7 * s, lineCap: .round))
@@ -617,6 +1009,13 @@ struct WardMascotView: View {
                 let bodyPath = Path(roundedRect: rect(31, 61, 38, 28), cornerRadius: 14 * s)
                 ctx.fill(bodyPath, with: .color(furColor))
                 ctx.stroke(bodyPath, with: .color(inkColor.opacity(0.75)), lineWidth: 1.8 * s)
+
+                // Turn the head around the collar, independently from the body.
+                let bodyContext = ctx
+                let gaze = isActive && !reduceMotion ? look : .zero
+                ctx.translateBy(x: ox + (50 + gaze.x) * s, y: oy + (64 + gaze.y) * s)
+                ctx.rotate(by: .degrees(gaze.x * 5))
+                ctx.translateBy(x: -ox - 50 * s, y: -oy - 64 * s)
 
                 // 3. Cat ears (left & right)
                 var leftEar = Path()
@@ -675,6 +1074,8 @@ struct WardMascotView: View {
                 ctx.fill(Path(ellipseIn: rect(64, 51, 9, 4.8)), with: .color(sakuraColor.opacity(blushAlpha)))
 
                 // 7. Expressive anime eyes
+                let headContext = ctx
+                ctx.translateBy(x: gaze.x * 1.7 * s, y: gaze.y * 1.3 * s)
                 if isPetted || isBlinking {
                     // Happy smiling ^ ^ eyes
                     var le = Path()
@@ -709,6 +1110,7 @@ struct WardMascotView: View {
                     }
                 }
 
+                ctx = headContext
                 // 8. Cute cat mouth (ω when happy/normal, small o when alert)
                 if mood == .alert && !isPetted {
                     ctx.stroke(Path(ellipseIn: rect(47.2, 54, 5.6, 4.6)), with: .color(inkColor), lineWidth: 1.7 * s)
@@ -720,6 +1122,7 @@ struct WardMascotView: View {
                     ctx.stroke(mouth, with: .color(inkColor), style: StrokeStyle(lineWidth: 1.7 * s, lineCap: .round, lineJoin: .round))
                 }
 
+                ctx = bodyContext
                 // 9. Tiny paws tucked in front
                 ctx.fill(Path(ellipseIn: rect(36, 78, 9, 6.5)), with: .color(furColor))
                 ctx.stroke(Path(ellipseIn: rect(36, 78, 9, 6.5)), with: .color(inkColor.opacity(0.7)), lineWidth: 1.4 * s)
@@ -727,10 +1130,10 @@ struct WardMascotView: View {
                 ctx.stroke(Path(ellipseIn: rect(55, 78, 9, 6.5)), with: .color(inkColor.opacity(0.7)), lineWidth: 1.4 * s)
             }
             .frame(width: size, height: size)
-            .offset(y: bobUp ? -size * 0.04 : size * 0.03)
+            .offset(y: size * 0.035 * bob)
 
             // Floating hearts when petted
-            if isPetted {
+            if isPetted && isActive && !reduceMotion {
                 Text("♡")
                     .font(.system(size: max(12, size * 0.2), weight: .bold))
                     .foregroundStyle(sakuraColor)
@@ -759,49 +1162,11 @@ struct WardMascotView: View {
             }
         }
         .frame(width: size, height: size)
-        .contentShape(Circle())
-        .onTapGesture {
-            onTap()
-        }
-        .onAppear {
-            guard isActive else { return }
-            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
-                bobUp = true
-            }
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                tailRight = true
-            }
-        }
-        .onBoolChange(isPetted) { petted in
-            if petted {
-                heartFloat = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
-                    heartFloat = true
-                }
-            }
-        }
-        .onReceive(blinkTimer) { _ in
-            guard isActive && !isPetted && mood != .alert else { return }
-            isBlinking = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                isBlinking = false
-            }
-        }
     }
-}
-
-struct VisualEffectBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .hudWindow
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
 struct WardRootView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: WardStore
     let onHide: () -> Void
 
@@ -810,7 +1175,7 @@ struct WardRootView: View {
             if store.isPetMode {
                 floatingPetView
             } else {
-                expandedHUDView
+                tidePanel
             }
         }
     }
@@ -843,14 +1208,15 @@ struct WardRootView: View {
                 isRefreshing: store.isRefreshing,
                 isActive: store.isWindowVisible,
                 size: 112,
-                onTap: { store.petMascot() }
+                onTap: { store.openCat() }
             )
-            .help("点我摸头互动♡ · 点下方状态胶囊展开卡片")
+            .accessibilityLabel("打开巡线台")
+            .help("点击打开巡线台，展开后点头像互动")
 
             HStack(spacing: 6) {
                 Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        store.isPetMode = false
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
+                        store.openCat()
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -872,8 +1238,9 @@ struct WardRootView: View {
                     )
                     .overlay(Capsule().stroke(moodDotColor.opacity(0.45), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
-                .help("展开四机状态卡片")
+                .buttonStyle(WardPress())
+                .accessibilityLabel("展开设备状态")
+                .help("展开设备总览")
 
                 Button {
                     store.refresh()
@@ -884,8 +1251,9 @@ struct WardRootView: View {
                         .background(Circle().fill(.ultraThinMaterial))
                         .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.75))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WardPress())
                 .disabled(store.isRefreshing)
+                .accessibilityLabel("刷新本机状态")
                 .help("立即刷新状态")
             }
         }
@@ -904,236 +1272,7 @@ struct WardRootView: View {
         }
     }
 
-    // MARK: - Mode B: Expanded Frosted Tactical Card with Live Pet Header
-
-    private var expandedHUDView: some View {
-        ZStack {
-            VisualEffectBackground()
-                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .stroke(Color.primary.opacity(0.14), lineWidth: 0.9)
-                )
-
-            VStack(spacing: 9) {
-                headerView
-
-                tabSwitcherView
-
-                if let bubble = store.petBubbleText {
-                    HStack(spacing: 6) {
-                        Text("🐾")
-                            .font(.system(size: 11))
-                        Text(bubble)
-                            .font(.system(size: 11, weight: .medium))
-                        Spacer()
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.pink.opacity(0.12)))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.pink.opacity(0.28), lineWidth: 0.75))
-                }
-
-                if let notice = store.actionNotice {
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: store.actionIsError ? "hand.raised.fill" : "checkmark.shield.fill")
-                            .foregroundStyle(store.actionIsError ? Color.orange : Color.green)
-                            .font(.system(size: 11))
-                            .padding(.top, 1)
-                        Text(notice)
-                            .font(.system(size: 11))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 4)
-                        Button {
-                            store.actionNotice = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 8).fill((store.actionIsError ? Color.orange : Color.green).opacity(0.12)))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke((store.actionIsError ? Color.orange : Color.green).opacity(0.28), lineWidth: 0.75))
-                }
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 8) {
-                        if store.selectedTab == 0 {
-                            if let hosts = store.report?.hosts {
-                                ForEach(hosts) { host in
-                                    hostCard(host)
-                                }
-                            } else {
-                                VStack(spacing: 8) {
-                                    ProgressView().controlSize(.small)
-                                    Text("正在并发巡检网络结界…")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 36)
-                            }
-                        } else {
-                            setupTabView
-                        }
-                    }
-                }
-
-                footerView
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 10)
-        }
-        .frame(width: 378, height: 500)
-        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
-    }
-
-    private func statusColor(_ status: String) -> Color {
-        switch status {
-        case "ok": return .green
-        case "warn": return .orange
-        default: return .red
-        }
-    }
-
-    private func routerColor(_ state: String) -> Color {
-        switch state {
-        case "active": return .green
-        case "not-configured": return .secondary
-        case "standby-or-stopped", "standby-svc-only": return .orange
-        default: return .red
-        }
-    }
-
-    private var headerView: some View {
-        HStack(spacing: 9) {
-            WardMascotView(
-                mood: store.mood,
-                isPetted: store.isPetted,
-                isRefreshing: store.isRefreshing,
-                isActive: store.isWindowVisible,
-                size: 46,
-                onTap: { store.petMascot() }
-            )
-            .help("摸摸结界喵♡")
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(headerTitle(store.report?.summary))
-                    .font(.system(size: 13, weight: .semibold))
-                HStack(spacing: 5) {
-                    Text(store.lastUpdatedText)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    if store.isRefreshing {
-                        ProgressView().controlSize(.mini)
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                    store.isPetMode = true
-                }
-            } label: {
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color(red: 0.96, green: 0.46, blue: 0.69))
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.pink.opacity(0.14)))
-            }
-            .buttonStyle(.plain)
-            .help("切回迷你桌面萌宠形态")
-
-            Button {
-                store.isPinned.toggle()
-            } label: {
-                Image(systemName: store.isPinned ? "pin.fill" : "pin.slash")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(store.isPinned ? Color.accentColor : Color.secondary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(store.isPinned ? 0.10 : 0.05)))
-            }
-            .buttonStyle(.plain)
-            .help(store.isPinned ? "已置顶（点击取消置顶）" : "置顶小窗")
-
-            Button {
-                store.refresh()
-                store.refreshDoctor()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isRefreshing)
-            .help("立即刷新")
-
-            Button(action: onHide) {
-                Image(systemName: "minus")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.primary.opacity(0.05)))
-            }
-            .buttonStyle(.plain)
-            .help("收起到菜单栏（切 120s 省电后台轮询）")
-        }
-    }
-
-    private var tabSwitcherView: some View {
-        let ready = store.doctor?.summary.ready ?? 0
-        let total = store.doctor?.summary.total ?? 6
-        let allReady = store.doctor?.summary.all_ready ?? true
-        return HStack(spacing: 6) {
-            tabPill(title: "状态监控", badge: store.compactBadgeText, active: store.selectedTab == 0, dotColor: moodDotColor) {
-                store.selectedTab = 0
-            }
-            tabPill(
-                title: "环境与安装",
-                badge: store.doctor == nil ? "检测中" : "\(ready)/\(total)",
-                active: store.selectedTab == 1,
-                dotColor: allReady ? .green : .orange
-            ) {
-                store.selectedTab = 1
-                if store.doctor == nil { store.refreshDoctor() }
-            }
-        }
-    }
-
-    private func tabPill(title: String, badge: String, active: Bool, dotColor: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Circle().fill(dotColor).frame(width: 6, height: 6)
-                Text(title).font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                Text(badge)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 5.5)
-            .padding(.horizontal, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(active ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 0.75)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var setupTabView: some View {
+    var setupTabView: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1141,19 +1280,14 @@ struct WardRootView: View {
                         Text(sum.all_ready ? "本机环境已全部就绪 (\(sum.ready)/\(sum.total))" : "本机环境就绪 \(sum.ready)/\(sum.total)")
                             .font(.system(size: 12, weight: .semibold))
                     } else {
-                        Text("正在检查本机组件与配置…")
+                        Text(store.isDoctorRefreshing ? "正在检查本机组件…" : "环境检查未完成")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    Text("新机器首次配置可按项一键安装，VPS 仅存本机 0600")
+                    Text("节点仅保存在本机，保存后不会自动应用。")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
-                Button("填写 VPS") {
-                    store.openWebSetupWizard()
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.mini)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -1165,8 +1299,8 @@ struct WardRootView: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("正在扫描 Tailscale / mihomo / 路由器 / VPS 节点…")
+                    if store.isDoctorRefreshing { ProgressView().controlSize(.small) }
+                    Text(store.isDoctorRefreshing ? "正在读取组件状态…" : "未收到环境报告，点右上方刷新重试。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -1191,26 +1325,20 @@ struct WardRootView: View {
             }
             Spacer(minLength: 4)
             if item.id == "vps_nodes" {
-                Button(item.ready ? "修改 VPS" : "填写 VPS") {
-                    store.openWebSetupWizard()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                Text(item.ready ? "已就绪" : "待配置").font(.caption)
             } else if item.id == "verify_gate" {
                 Button("重新检测") {
                     store.refresh()
                     store.refreshDoctor()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(TidePress(76, 28))
             } else if item.ready {
                 chip(text: "已就绪", color: .green)
             } else if let plan = item.install_plan {
                 Button(isBusy ? "安装中…" : (plan.auto_supported ? "一键安装" : (plan.url.isEmpty ? "复制命令" : "官方下载"))) {
                     store.installComponent(item)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.mini)
+                .buttonStyle(TidePress(76, 28, .porcelain))
                 .disabled(store.installingComponent != nil)
             } else {
                 chip(text: item.status == "optional" ? "可选" : "待配置", color: dotCol)
@@ -1225,101 +1353,6 @@ struct WardRootView: View {
         )
     }
 
-    private func headerTitle(_ s: FleetSummary?) -> String {
-        guard let s else { return "workstation-net-kit" }
-        if s.errors > 0 { return "结界警戒 · \(s.ok)/\(s.total)" }
-        if s.warnings > 0 { return "\(s.ok)/\(s.total) · \(s.warnings) 提醒" }
-        let cc = store.report?.hosts.first?.expected_country ?? ""
-        return cc.isEmpty ? "结界全绿 · \(s.ok)/\(s.total)" : "结界全绿 · \(s.ok)/\(s.total) \(cc)"
-    }
-
-    private func hostCard(_ h: FleetHost) -> some View {
-        let isExpanded = store.expandedHostID == h.id
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(statusColor(h.status))
-                    .frame(width: 8, height: 8)
-                Text(h.name)
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text(h.platform)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                if h.reachable && h.controller_ok {
-                    Text("\(h.pinned_now ?? "?") (\(h.alive_nodes))")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(h.pinned_ok ? Color.green : Color.red)
-                } else {
-                    Text(h.reachable ? "代理异常" : "离线")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.red)
-                }
-            }
-
-            HStack(spacing: 5) {
-                chip(text: ":\(h.port) \(h.listening ? "UP" : "DOWN")", color: h.listening ? .green : .red)
-                chip(text: h.fail_closed_groups ? "防漏锁死" : "回退风险", color: h.fail_closed_groups ? .green : .red)
-                chip(text: routerChipLabel(h), color: routerColor(h.router_state))
-                Spacer(minLength: 0)
-                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-            }
-
-            if !h.issues.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(h.issues.prefix(3), id: \.self) { iss in
-                        Text("• \(iss)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.top, 2)
-            }
-
-            if isExpanded {
-                Divider().opacity(0.4)
-                HStack(spacing: 10) {
-                    Text("TS \(h.tailscale_exit ? "EXIT!" : h.tailscale_source)")
-                        .foregroundStyle(h.tailscale_exit ? Color.red : Color.secondary)
-                    Text("远控直连 \(h.remote_bypass_ok ? "✓" : "✗")")
-                    Text("IPv6 \(h.ipv6_off ? "关" : "开")")
-                    Spacer()
-                    Text("\(h.elapsed_ms)ms")
-                }
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.055)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(
-                    h.status == "error" ? Color.red.opacity(0.45) :
-                    h.status == "warn" ? Color.orange.opacity(0.35) :
-                    Color.primary.opacity(0.08),
-                    lineWidth: 0.75
-                )
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                store.expandedHostID = isExpanded ? nil : h.id
-            }
-        }
-    }
-
-    private func routerChipLabel(_ h: FleetHost) -> String {
-        if h.router_kind == "none" && h.router_state == "not-configured" {
-            return "系统代理"
-        }
-        return "\(h.router_kind): \(h.router_state)"
-    }
-
     private func chip(text: String, color: Color) -> some View {
         Text(text)
             .font(.system(size: 10, weight: .medium))
@@ -1330,37 +1363,6 @@ struct WardRootView: View {
             .lineLimit(1)
     }
 
-    private var footerView: some View {
-        HStack(spacing: 8) {
-            if let label = store.guardedAppLabel, !store.guardedAppCmd.isEmpty {
-                Button {
-                    store.launchGuardedApp()
-                } label: {
-                    Label(label, systemImage: "sparkles")
-                        .font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            }
-
-            if store.antifyInstalled {
-                Button("Antify") {
-                    store.openAntify()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-
-            Spacer()
-
-            Button("退出") {
-                NSApp.terminate(nil)
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-        }
-    }
 }
 
 @MainActor
@@ -1396,8 +1398,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
 
-        let initialSize = store.isPetMode ? NSSize(width: 196, height: 214) : NSSize(width: 378, height: 500)
-        panel = NSPanel(
+        let initialSize = store.panelSize
+        panel = WardPanel(
             contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -1415,7 +1417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = host
 
         if let screen = NSScreen.main?.visibleFrame {
-            let x = screen.maxX - initialSize.width - 18
+            let x = sideBySide ? screen.minX + 18 : screen.maxX - initialSize.width - 18
             let y = store.isPetMode ? (screen.minY + 28) : (screen.maxY - initialSize.height - 22)
             panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
@@ -1424,47 +1426,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.panel.level = pinned ? .floating : .normal
             self?.panel.isFloatingPanel = pinned
         }
-        store.onModeChanged = { [weak self] petMode in
-            self?.resizePanel(petMode: petMode)
-        }
-        store.onSummaryChanged = { [weak self] summary, country in
-            guard let btn = self?.statusItem.button else { return }
-            guard let s = summary else {
-                btn.title = " …"
-                return
-            }
-            let icon = (s.errors == 0 && s.ok == s.total) ? "pawprint.fill" : "exclamationmark.shield.fill"
-            btn.image = NSImage(systemSymbolName: icon, accessibilityDescription: "WardWidget")
-            if s.errors > 0 {
-                btn.title = " \(s.ok)/\(s.total)!"
-            } else if s.warnings > 0 {
-                btn.title = " \(s.ok)/\(s.total)·\(s.warnings)"
-            } else {
-                let tag = country.isEmpty ? "OK" : country
-                btn.title = " \(s.ok)/\(s.total) \(tag)"
-            }
+        store.onModeChanged = { [weak self] in self?.resizePanel() }
+        store.onSummaryChanged = { [weak self] in
+            guard let self, let btn = self.statusItem.button else { return }
+            let icon = self.store.mood == .alert ? "exclamationmark.shield.fill" : "pawprint.fill"
+            btn.image = NSImage(systemSymbolName: icon, accessibilityDescription: "巡线台")
+            btn.title = (sideBySide ? " 试 " : " ") + self.store.compactBadgeText
         }
 
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
+            name: NSWorkspace.didWakeNotification, object: nil)
         panel.orderFrontRegardless()
         store.start()
     }
 
-    private func resizePanel(petMode: Bool) {
-        let newSize = petMode ? NSSize(width: 196, height: 214) : NSSize(width: 378, height: 500)
+    private func resizePanel() {
+        let newSize = store.panelSize
         var frame = panel.frame
         let oldRight = frame.maxX
         let oldTop = frame.maxY
         frame.size = newSize
-        frame.origin.x = max(12, oldRight - newSize.width)
-        frame.origin.y = max(24, oldTop - newSize.height)
+        frame.origin.x = oldRight - newSize.width
+        frame.origin.y = oldTop - newSize.height
         if let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
             frame.origin.x = min(max(screen.minX + 12, frame.origin.x), screen.maxX - newSize.width - 12)
             frame.origin.y = min(max(screen.minY + 12, frame.origin.y), screen.maxY - newSize.height - 12)
         }
-        panel.setFrame(frame, display: true, animate: true)
+        panel.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    @objc private func didWake() {
+        if panel.isVisible { store.setWindowVisible(true) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         store.stop()
     }
 
@@ -1472,6 +1468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if panel.isVisible {
             hidePanel()
         } else {
+            resizePanel()
             panel.orderFrontRegardless()
             NSApp.activate(ignoringOtherApps: true)
             store.setWindowVisible(true)
@@ -1488,16 +1485,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+#if !WARD_SMOKE
 @main
 enum WardWidgetApp {
     @MainActor
     static func main() {
+        #if WARD_PREVIEW
+        guard let root = Bundle.main.object(forInfoDictionaryKey: "WNKRepoDir") as? String else { return }
+        let dir = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Profile")
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
+        setenv("WNK_CONFIG", dir.appendingPathComponent("machine.json").path, 1)
+        setenv("WNK_FLEET", dir.appendingPathComponent("fleet.json").path, 1)
+        setenv("WNK_REPO_DIR", root, 1)
+        #endif
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
         app.run()
     }
 }
+#endif
 
 private extension View {
     @ViewBuilder
