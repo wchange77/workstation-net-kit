@@ -28,7 +28,7 @@
 | Apple 芯片 Mac（macOS 13+） | 打开 `WardWidget.app`。这是本机构建签名，未经 Apple 公证；如系统不接受，请按下方源码步骤自行构建。Intel Mac 也请使用源码。 |
 | Ubuntu / Linux | 在解压目录运行 `./widgets/linux/install-linux-widget.sh --launch`。需 GTK3、PyGObject、Cairo、WebKitGTK 4.1 的 Python 绑定和 C 编译器（立体材质）。 |
 
-打开猫猫或悬停/点击托盘图标展开暖纸/暖炭状态窗，点**设置**直接进总览，返回仍选中原设备。首页的连接、设备健康柱与单台修复不经过二级菜单，支持明暗双主题与内嵌页面同步切换。源码另含 [角色与界面制作 Skill](skills/companion-ui-studio/SKILL.md)，也可单独下载；使用产品不需要安装 Skill。
+鼠标放上屏幕顶部的**灵动岛胶囊**（右上角趴着迷你形象）或悬停/点击托盘图标，即可向下展开带阻尼液柱的暖纸/暖炭状态窗；点击固定，移出自动收起。点**设置**直接进总览，返回仍选中原设备，首页的连接、液柱状态、一键明暗切换与单台修复一步直达。源码另含 [角色与界面制作 Skill](skills/companion-ui-studio/SKILL.md)，也可单独下载；使用产品不需要安装 Skill。
 
 **想先试用？** 在源码目录运行 `python -B tests/preview_widget.py --compare ward.local.html`，打开生成的网页，选「设备」演练一次单台修复。真实部署请看 [四设备配置和恢复指南](docs/DEVICES.zh-CN.md)。
 

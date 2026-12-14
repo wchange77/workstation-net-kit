@@ -1,6 +1,6 @@
-/* WNK v0.5.0 · Cindy Paper & Charcoal Design System.
+/* WNK v0.6.0 · Cindy Island & Paper/Charcoal Design System.
  * Faithful 1:1 translation of Cindy UI tokens, outer-pill / inner-card geometry,
- * 1px inset press physics, editorial typography, and tri-platform blur hygiene.
+ * 1px ::before inset press physics, editorial typography, and tri-platform blur hygiene.
  * Preserves all 4 layouts (route/grid/ledger/focus) and 5 theme slots. */
 :root {
   --atlas: url("/coast.webp");
@@ -202,10 +202,11 @@ body {
     var(--canvas);
 }
 ::selection { background: var(--brand-blue-soft); }
+input, textarea { caret-color: var(--brand-blue); }
 button, input, select { color: inherit; font: inherit; }
 button, summary, select { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
-/* Cindy Button Frame: outer-pill geometry + 1px inset tactile face on press */
+/* Cindy Button Frame: outer-pill geometry + true 1px ::before inset press physics (crisp label) */
 button {
   position: relative;
   isolation: isolate;
@@ -220,11 +221,22 @@ button {
   font-weight: 500;
   padding: 5px 12px;
   line-height: 1.3;
-  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 80ms var(--ease-out);
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 80ms var(--ease-out);
+}
+button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: inset 80ms var(--ease-out), box-shadow 80ms var(--ease-out);
 }
 button:hover:not(:disabled) { background-color: var(--tint); }
-button:active:not(:disabled) { transform: scale(0.985); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:active:not(:disabled)::after {
+  inset: 1px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+button:disabled { opacity: 0.48; cursor: default; }
 :focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
 h1, h2, h3, p, dl, dd, ul, ol, pre { margin: 0; }
 ul, ol { list-style: none; padding: 0; }
@@ -246,7 +258,7 @@ button:hover:not(:disabled) .ico { stroke-width: 1.95; }
   background: var(--paper);
   border-radius: 20px;
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-shell);
+  box-shadow: var(--shadow-shell), inset 0 1px 0 var(--glint);
   isolation: isolate;
   overflow: clip;
   --signal: var(--dim);
@@ -418,14 +430,15 @@ button:hover:not(:disabled) .ico { stroke-width: 1.95; }
 #val-machine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #poll-meta { flex: none; font-variant-numeric: tabular-nums; }
 
-/* Telemetry rows: Cindy elevated card list / work-step rail */
+/* Telemetry rows: Cindy elevated bento card list with indented hairline dividers */
 .hud-rows {
   display: grid;
-  gap: 1px;
+  gap: 0;
   background: var(--raised);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 3px;
+  box-shadow: inset 0 1px 0 var(--glint);
 }
 .hud-row {
   position: relative;
@@ -438,10 +451,22 @@ button:hover:not(:disabled) .ico { stroke-width: 1.95; }
   border-radius: 8px;
   transition: background-color 140ms var(--ease-out);
 }
+.hud-row + .hud-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  background: var(--line);
+  opacity: 0.72;
+  pointer-events: none;
+}
 .hud-row dt { display: flex; align-items: center; gap: 9px; color: var(--secondary); font-size: 13px; flex: none; }
 .hud-row dd {
   display: flex; align-items: center; gap: 7px;
   font-weight: 500; font-size: 13px; min-width: 0; text-align: right;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere; line-height: 1.35; color: var(--ink);
 }
 .glyph {

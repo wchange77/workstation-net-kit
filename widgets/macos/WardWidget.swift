@@ -235,8 +235,9 @@ final class WardStore: ObservableObject {
 
     var onPinChanged: ((Bool) -> Void)?
     var onModeChanged: (() -> Void)?
+    var onPinOpen: (() -> Void)?
     var panelSize: NSSize {
-        if isPetMode { return NSSize(width: 196, height: 214) }
+        if isPetMode { return NSSize(width: 264, height: 106) }
         return NSSize(width: 356, height: 530)
     }
     var onSummaryChanged: (() -> Void)?
@@ -1194,93 +1195,276 @@ struct WardRootView: View {
         }
     }
 
-    // MARK: - Mode A: Compact Floating Desktop Pet
+    // MARK: - Mode A: Cindy Dynamic Island + Corner-Perched Mini Mascot
+
+    private struct IslandCornerMascot: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        let actor: Int
+        let mood: PetMood
+        let isPetted: Bool
+        let isRefreshing: Bool
+        let isActive: Bool
+        let onTap: () -> Void
+        @State private var look = CGPoint.zero
+
+        var body: some View {
+            let moving = isActive && !reduceMotion
+            TimelineView(.animation(minimumInterval: 0.11, paused: !moving)) { tick in
+                content(at: moving ? tick.date.timeIntervalSinceReferenceDate : 0, moving: moving)
+            }
+            .frame(width: 50, height: 50)
+            .contentShape(Circle())
+            .onTapGesture(perform: onTap)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let p):
+                    if moving { look = WardMascotView.gaze(p, size: 50) }
+                case .ended:
+                    look = .zero
+                }
+            }
+            .accessibilityLabel("打开巡线台")
+            .help("悬停展开灵动岛，点击固定巡线台")
+        }
+
+        private func content(at t: Double, moving: Bool) -> some View {
+            let bob = moving ? sin(t * .pi / 2.2) * 1.4 : 0
+            let blink = moving && mood != .alert && t.truncatingRemainder(dividingBy: 4.1) > 3.92
+            let ix = Int(look.x.rounded()) + 1
+            let iy = Int(look.y.rounded()) + 1
+            let frame = !moving ? 15 : isPetted ? 12 + ix : blink ? 9 + ix : iy * 3 + ix
+            let tile = frame + actor * 16
+            return ZStack {
+                if let sheet = WardStore.poses {
+                    Canvas { ctx, size in
+                        let d = size.width
+                        ctx.translateBy(x: d / 2, y: d / 2)
+                        if moving { ctx.rotate(by: .degrees(look.x * 5)) }
+                        ctx.clip(to: Path(ellipseIn: CGRect(x: -d / 2 + 2, y: -d / 2 + 2, width: d - 4, height: d - 4)))
+                        ctx.draw(
+                            Image(nsImage: sheet),
+                            in: CGRect(
+                                x: -(CGFloat(tile % 4) + 0.5) * d,
+                                y: -(CGFloat(tile / 4) + 0.5) * d,
+                                width: d * 4,
+                                height: d * CGFloat(4 * actorLabels.count)
+                            )
+                        )
+                    }
+                    .frame(width: 48, height: 48)
+                    .shadow(color: .black.opacity(0.26), radius: 5, y: 2)
+                } else {
+                    WardMascotView(
+                        mood: mood,
+                        isPetted: isPetted,
+                        isRefreshing: isRefreshing,
+                        isActive: isActive,
+                        size: 48,
+                        onTap: onTap,
+                        actor: actor
+                    )
+                }
+
+                if isPetted && moving {
+                    Text("♡")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color(red: 1.0, green: 0.54, blue: 0.44))
+                        .offset(x: 18, y: -20)
+                }
+                if mood == .alert {
+                    ZStack {
+                        Circle().fill(Color(red: 0.969, green: 0.004, blue: 0.129))
+                        Text("!").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
+                    }
+                    .frame(width: 14, height: 14)
+                    .overlay(Circle().stroke(.white, lineWidth: 1.2))
+                    .offset(x: 17, y: -15)
+                }
+            }
+            .offset(y: bob)
+        }
+    }
+
+    private var islandCornerMascot: some View {
+        IslandCornerMascot(
+            actor: store.headerActor == 4 ? 4 : 0,
+            mood: store.mood,
+            isPetted: store.isPetted,
+            isRefreshing: store.isRefreshing,
+            isActive: store.isWindowVisible,
+            onTap: {
+                store.onPinOpen?()
+                store.openCat()
+            }
+        )
+    }
+
+    private var islandRestingPaws: some View {
+        let fur = Color(red: 0.97, green: 0.955, blue: 0.92)
+        let ink = Color(red: 0.15, green: 0.13, blue: 0.11).opacity(0.72)
+        return HStack(spacing: 11) {
+            Capsule()
+                .fill(fur)
+                .frame(width: 9.5, height: 5.5)
+                .overlay(Capsule().stroke(ink, lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.18), radius: 1.8, y: 1.0)
+            Capsule()
+                .fill(fur)
+                .frame(width: 9.5, height: 5.5)
+                .overlay(Capsule().stroke(ink, lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.18), radius: 1.8, y: 1.0)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var islandMicroTubes: some View {
+        let hosts = Array((store.report?.hosts ?? []).prefix(5))
+        let isLight = store.isLightTheme
+        let trackFill = isLight ? Color.black.opacity(0.08) : Color.white.opacity(0.11)
+        return HStack(spacing: 3) {
+            if hosts.isEmpty {
+                ForEach(0..<3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(trackFill)
+                        .frame(width: 4.5, height: 15)
+                }
+            } else {
+                ForEach(hosts) { host in
+                    let barColor: Color = !host.reachable ? Color.gray.opacity(0.55) :
+                        !host.ok ? Color(red: 0.969, green: 0.25, blue: 0.30) :
+                        host.status == "warn" ? Color(red: 0.953, green: 0.631, blue: 0.082) :
+                        Color(red: 0.165, green: 0.682, blue: 0.357)
+                    let ratio: CGFloat = !host.reachable ? 0.24 : !host.ok ? 0.40 : host.status == "warn" ? 0.65 : 0.90
+                    ZStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 2.2, style: .continuous)
+                            .fill(trackFill)
+                        RoundedRectangle(cornerRadius: 1.8, style: .continuous)
+                            .fill(barColor)
+                            .frame(height: max(3.5, 14 * ratio))
+                            .padding(0.5)
+                    }
+                    .frame(width: 4.5, height: 15)
+                }
+            }
+        }
+    }
 
     private var floatingPetView: some View {
         let isLight = store.isLightTheme
-        let capsuleBg = isLight ? Color(red: 0.973, green: 0.969, blue: 0.953).opacity(0.94) : Color(red: 0.137, green: 0.133, blue: 0.125).opacity(0.94)
+        let islandBase = isLight
+            ? LinearGradient(colors: [Color(red: 0.978, green: 0.973, blue: 0.956), Color(red: 0.925, green: 0.916, blue: 0.892)], startPoint: .top, endPoint: .bottom)
+            : LinearGradient(colors: [Color(red: 0.145, green: 0.140, blue: 0.132), Color(red: 0.098, green: 0.095, blue: 0.091)], startPoint: .top, endPoint: .bottom)
+        let warmGlow = Color(red: 0.918, green: 0.420, blue: 0.090).opacity(isLight ? 0.10 : 0.14)
         let capsuleInk = isLight ? Color(red: 0.149, green: 0.133, blue: 0.110).opacity(0.92) : Color(red: 0.949, green: 0.937, blue: 0.914).opacity(0.94)
-        let capsuleBorder = isLight ? Color(red: 0.149, green: 0.133, blue: 0.110).opacity(0.12) : Color(red: 0.949, green: 0.937, blue: 0.914).opacity(0.14)
-        return VStack(spacing: 5) {
-            if let bubble = store.petBubbleText {
-                Text(bubble)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(capsuleInk)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(capsuleBg)
-                            .shadow(color: .black.opacity(0.16), radius: 8, y: 2)
-                    )
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(capsuleBorder, lineWidth: 0.75))
-                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
-            } else {
-                Spacer().frame(height: 24)
-            }
+        let capsuleSub = isLight ? Color(red: 0.149, green: 0.133, blue: 0.110).opacity(0.45) : Color(red: 0.949, green: 0.937, blue: 0.914).opacity(0.46)
+        let rimStroke = LinearGradient(
+            colors: [
+                isLight ? Color.white.opacity(0.94) : Color.white.opacity(0.20),
+                isLight ? Color(red: 0.15, green: 0.13, blue: 0.11).opacity(0.12) : Color.white.opacity(0.05)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
 
-            WardMascotView(
-                mood: store.mood,
-                isPetted: store.isPetted,
-                isRefreshing: store.isRefreshing,
-                isActive: store.isWindowVisible,
-                size: 112,
-                onTap: { store.openCat() }
-            )
-            .accessibilityLabel("打开巡线台")
-            .help("点击打开巡线台，展开后点头像互动")
+        return ZStack(alignment: .top) {
+            // Layer 1 (Back): Petite mascot peeking & perched on the top-right shoulder of the Dynamic Island
+            islandCornerMascot
+                .offset(x: 78, y: 0)
 
-            HStack(spacing: 5) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86)) {
-                        store.openCat()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(moodDotColor)
-                            .frame(width: 7, height: 7)
+            // Layer 2 (Middle): Sleek Cindy Dynamic Island Capsule
+            Button {
+                store.onPinOpen?()
+                withAnimation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86)) {
+                    store.openCat()
+                }
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Capsule()
+                        .fill(islandBase)
+                        .overlay(
+                            Capsule()
+                                .fill(RadialGradient(colors: [warmGlow, .clear], center: .topLeading, startRadius: 2, endRadius: 140))
+                        )
+                        // Soft diffused contact shadow beneath perched mascot (stays below the crisp rim stroke)
+                        .overlay(
+                            Ellipse()
+                                .fill(Color.black.opacity(isLight ? 0.08 : 0.24))
+                                .frame(width: 34, height: 5)
+                                .blur(radius: 3.5)
+                                .offset(x: 78, y: -19)
+                                .allowsHitTesting(false)
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(store.mood == .alert ? moodDotColor.opacity(0.68) : Color.clear, lineWidth: 1.0)
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(rimStroke, lineWidth: 0.85)
+                        )
+                        .shadow(color: .black.opacity(isLight ? 0.15 : 0.38), radius: 11, y: 5)
+
+                    HStack(spacing: 8) {
+                        // Breathing status orb
+                        ZStack {
+                            Circle()
+                                .fill(moodDotColor.opacity(0.24))
+                                .frame(width: 15, height: 15)
+                            Circle()
+                                .fill(moodDotColor)
+                                .frame(width: 7.5, height: 7.5)
+                        }
+
                         Text(store.compactBadgeText)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(capsuleInk)
-                        Image(systemName: "chevron.right")
+                            .lineLimit(1)
+
+                        Spacer(minLength: 2)
+
+                        Rectangle()
+                            .fill(capsuleInk.opacity(0.14))
+                            .frame(width: 1, height: 14)
+
+                        islandMicroTubes
+
+                        Image(systemName: "chevron.down")
                             .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(store.mood == .alert ? Color(red: 0.969, green: 0.004, blue: 0.129) : capsuleInk.opacity(0.5))
+                            .foregroundStyle(store.mood == .alert ? Color(red: 0.969, green: 0.004, blue: 0.129) : capsuleSub)
                     }
+                    .padding(.horizontal, 13)
+                    .frame(width: 236, height: 42)
+                }
+                .frame(width: 236, height: 42)
+            }
+            .buttonStyle(.plain)
+            .offset(y: 36)
+            .accessibilityLabel("展开巡线台灵动岛")
+            .help("鼠标放上自动展开，点击固定巡线台")
+
+            // Layer 3 (Front): Tiny resting cat paws gripping the top-right rim of the Dynamic Island
+            islandRestingPaws
+                .offset(x: 78, y: 34)
+
+            // Layer 4 (Below Island): Optional gentle speech toast when petted
+            if let bubble = store.petBubbleText {
+                Text(bubble)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(capsuleInk)
+                    .lineLimit(1)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
                     .background(
                         Capsule()
-                            .fill(capsuleBg)
-                            .shadow(color: .black.opacity(0.20), radius: 8, y: 2)
+                            .fill(isLight ? Color(red: 0.976, green: 0.971, blue: 0.955).opacity(0.96) : Color(red: 0.14, green: 0.135, blue: 0.128).opacity(0.96))
+                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                     )
-                    .overlay(Capsule().stroke(store.mood == .alert ? moodDotColor.opacity(0.6) : capsuleBorder, lineWidth: 0.75))
-                }
-                .buttonStyle(WardPress())
-                .accessibilityLabel("展开设备状态")
-                .help("展开设备总览")
-
-                Button {
-                    store.refresh()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(capsuleInk)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(capsuleBg).shadow(color: .black.opacity(0.16), radius: 5, y: 1))
-                        .overlay(Circle().stroke(capsuleBorder, lineWidth: 0.75))
-                }
-                .buttonStyle(WardPress())
-                .disabled(store.isRefreshing)
-                .accessibilityLabel("刷新本机状态")
-                .help("立即刷新状态")
+                    .overlay(Capsule().stroke(capsuleInk.opacity(0.12), lineWidth: 0.6))
+                    .offset(y: 80)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(width: 196, height: 214)
+        .frame(width: 264, height: 106, alignment: .top)
         .background(Color.clear)
     }
 
@@ -1410,9 +1594,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: NSPanel!
     private let store = WardStore()
     private var openedByHover = false
+    private var hoverExpandedFromIsland = false
     private var hoveringTray = false
     private var hoveringPanel = false
     private var hoverOpenTask: DispatchWorkItem?
+    private var islandHoverTask: DispatchWorkItem?
     private var hoverCloseTask: DispatchWorkItem?
 
     private static func makeTrayIcon(alert: Bool) -> NSImage {
@@ -1501,8 +1687,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = host
 
         if let screen = NSScreen.main?.visibleFrame {
-            let x = sideBySide ? screen.minX + 18 : screen.maxX - initialSize.width - 18
-            let y = store.isPetMode ? (screen.minY + 28) : (screen.maxY - initialSize.height - 10)
+            // Default to top-center Dynamic Island placement right below the menu bar.
+            let x = sideBySide ? (screen.minX + 18) : round(screen.midX - initialSize.width / 2)
+            let y = screen.maxY - initialSize.height - 2
             panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
 
@@ -1511,6 +1698,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.panel.isFloatingPanel = pinned
         }
         store.onModeChanged = { [weak self] in self?.resizePanel() }
+        store.onPinOpen = { [weak self] in
+            self?.openedByHover = false
+            self?.hoverExpandedFromIsland = false
+            self?.hoverCloseTask?.cancel()
+            self?.islandHoverTask?.cancel()
+        }
         store.onSummaryChanged = { [weak self] in
             guard let self, let btn = self.statusItem.button else { return }
             btn.image = Self.makeTrayIcon(alert: self.store.mood == .alert)
@@ -1528,14 +1721,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hoverCloseTask?.cancel()
         hoverOpenTask?.cancel()
         if entered {
-            guard !panel.isVisible else { return }
+            guard !panel.isVisible || store.isPetMode else { return }
             let task = DispatchWorkItem { [weak self] in
-                guard let self, self.hoveringTray, !self.panel.isVisible else { return }
-                self.openedByHover = true
-                if self.store.isPetMode { self.store.isPetMode = false }
-                self.anchorBelowStatusItem()
-                self.panel.orderFrontRegardless()
-                self.store.setWindowVisible(true)
+                guard let self, self.hoveringTray else { return }
+                if !self.panel.isVisible {
+                    self.openedByHover = true
+                    self.hoverExpandedFromIsland = false
+                    if self.store.isPetMode { self.store.isPetMode = false }
+                    self.anchorBelowStatusItem()
+                    self.panel.orderFrontRegardless()
+                    self.store.setWindowVisible(true)
+                } else if self.store.isPetMode {
+                    self.openedByHover = true
+                    self.hoverExpandedFromIsland = true
+                    self.store.isPetMode = false
+                }
             }
             hoverOpenTask = task
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: task)
@@ -1547,19 +1747,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func handlePanelHover(_ entered: Bool) {
         hoveringPanel = entered
         hoverCloseTask?.cancel()
-        if !entered { scheduleHoverClose() }
+        islandHoverTask?.cancel()
+        if entered {
+            // Hovering directly over the Dynamic Island expands the Cindy Quota-Tray in place.
+            if store.isPetMode {
+                let task = DispatchWorkItem { [weak self] in
+                    guard let self, self.hoveringPanel, self.store.isPetMode, NSEvent.pressedMouseButtons == 0 else { return }
+                    self.openedByHover = true
+                    self.hoverExpandedFromIsland = true
+                    self.store.isPetMode = false
+                }
+                islandHoverTask = task
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: task)
+            }
+        } else {
+            scheduleHoverClose()
+        }
     }
 
     private func scheduleHoverClose() {
         guard openedByHover, panel.isVisible, !hoveringTray, !hoveringPanel else { return }
-        guard store.phase == .idle, store.selectedTab == 0, !store.looksOpen else { return }
+        guard store.phase == .idle, store.selectedTab == 0, !store.looksOpen, !store.historyOpen else { return }
         let task = DispatchWorkItem { [weak self] in
             guard let self, self.openedByHover, !self.hoveringTray, !self.hoveringPanel else { return }
-            guard self.store.phase == .idle, self.store.selectedTab == 0 else { return }
-            self.hidePanel()
+            guard self.store.phase == .idle, self.store.selectedTab == 0, !self.store.looksOpen, !self.store.historyOpen else { return }
+            if self.hoverExpandedFromIsland {
+                self.openedByHover = false
+                self.hoverExpandedFromIsland = false
+                self.store.isPetMode = true
+            } else {
+                self.hidePanel()
+            }
         }
         hoverCloseTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36, execute: task)
     }
 
     private func anchorBelowStatusItem() {
@@ -1575,14 +1796,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func resizePanel() {
         let newSize = store.panelSize
         var frame = panel.frame
-        let oldRight = frame.maxX
+        // Anchor symmetrically to top-center so the Dynamic Island unfolds straight down and folds cleanly back.
+        let oldMidX = frame.midX
         let oldTop = frame.maxY
         frame.size = newSize
-        frame.origin.x = oldRight - newSize.width
-        frame.origin.y = oldTop - newSize.height
+        frame.origin.x = round(oldMidX - newSize.width / 2)
+        frame.origin.y = round(oldTop - newSize.height)
         if let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
-            frame.origin.x = min(max(screen.minX + 12, frame.origin.x), screen.maxX - newSize.width - 12)
-            frame.origin.y = min(max(screen.minY + 12, frame.origin.y), screen.maxY - newSize.height - 12)
+            frame.origin.x = min(max(screen.minX + 10, frame.origin.x), screen.maxX - newSize.width - 10)
+            frame.origin.y = min(max(screen.minY + 10, frame.origin.y), screen.maxY - newSize.height - 2)
         }
         panel.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
@@ -1598,13 +1820,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func togglePanel() {
         hoverOpenTask?.cancel()
+        islandHoverTask?.cancel()
         hoverCloseTask?.cancel()
-        if panel.isVisible && !openedByHover {
-            hidePanel()
+        if panel.isVisible && !openedByHover && !store.isPetMode {
+            store.isPetMode = true
         } else {
             openedByHover = false
+            hoverExpandedFromIsland = false
             if store.isPetMode { store.isPetMode = false }
-            anchorBelowStatusItem()
+            if !panel.isVisible { anchorBelowStatusItem() }
             panel.orderFrontRegardless()
             NSApp.activate(ignoringOtherApps: true)
             store.setWindowVisible(true)
@@ -1613,6 +1837,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func hidePanel() {
         openedByHover = false
+        hoverExpandedFromIsland = false
         panel.orderOut(nil)
         store.setWindowVisible(false)
     }

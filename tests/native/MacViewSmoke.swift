@@ -23,7 +23,7 @@ enum MacViewSmoke {
         // Built with only the application entry point and preference writes excluded.
         store.isPetMode = true
         let view = NSHostingView(rootView: WardRootView(store: store, onHide: {}))
-        let window = WardPanel(contentRect: NSRect(x: 0, y: 0, width: 196, height: 214),
+        let window = WardPanel(contentRect: NSRect(x: 0, y: 0, width: 264, height: 106),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = view
         FileManager.default.createFile(atPath: root + "/painted", contents: Data())
@@ -44,7 +44,7 @@ enum MacViewSmoke {
             guard view.bounds.size == size else { print("clipped view"); exit(3) }
             print("rendered", name, pixels.pixelsWide, pixels.pixelsHigh)
         }
-        guard store.panelSize == NSSize(width: 196, height: 214) else { exit(4) }
+        guard store.panelSize == NSSize(width: 264, height: 106) else { exit(4) }
         try snapshot("pet", store.panelSize)
         store.openCat()
         guard store.panelSize == NSSize(width: 356, height: 530) else { exit(5) }

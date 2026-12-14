@@ -211,8 +211,11 @@ namespace WorkstationNetKit
         private ScrollViewer _settingsPane, _logPane, _rows;
         private TextBlock _stamp, _headline, _system, _dockNote, _caption, _choice, _setupNotice, _brandText, _devicesTitle;
         private TideKey _linkButton, _fixButton, _lookButton, _settingsButton, _addButton, _historyButton, _minButton;
-        private TideKey _confirmButton, _cancelButton, _returnButton, _coast, _avatarKey, _themeToggleButton;
-        private Border _footerRule, _coastCard;
+        private TideKey _confirmButton, _cancelButton, _returnButton, _coast, _avatarKey, _themeToggleButton, _headerThemeBtn;
+        private Border _footerRule, _coastCard, _islandCrown, _fixBackdrop;
+        private Ellipse _brandDot;
+        private Canvas _tubesOverlay;
+        private TextBlock _heroRatio;
         private FleetSnapshot _drawnReport;
         private bool _drawnLight;
         private Border _panel;
@@ -284,18 +287,26 @@ namespace WorkstationNetKit
             var header = Place(_sheet, new Border { Width = CardWidth, Height = 55, Cursor = Cursors.SizeAll,
                 Background = Brushes.Transparent }, 0, 0);
             header.MouseLeftButtonDown += OnDragHandleMouseDown;
+            // Subtle Dynamic Island crown grab-bar connecting collapsed island & expanded sheet
+            _islandCrown = Place(_sheet, new Border {
+                Width = 34, Height = 3.5, CornerRadius = new CornerRadius(2),
+                IsHitTestVisible = false
+            }, 161, 5);
             _headerMascotCanvas = new Canvas { Width = 22, Height = 22 };
             _avatarKey = Place(_sheet, new TideKey("更换左上角角色", 28, 30, ToggleLooks)
-                { Content = _headerMascotCanvas }, 14, 14);
-            _brandText = Place(_sheet, Text(Program.Preview ? "巡线台 · 试用" : "巡线台", 14, InkBrush(), true), 48, 19);
-            _lookButton = Place(_sheet, NativeKey("外观", 46, 28, ToggleLooks), 201, 15);
-            _settingsButton = Place(_sheet, NativeKey("设置", 62, 28, delegate { OpenInside("overview"); }), 250, 15);
+                { Content = _headerMascotCanvas }, 14, 15);
+            _brandText = Place(_sheet, Text(Program.Preview ? "巡线台 · 试用" : "巡线台", 14, InkBrush(), true), 48, 20);
+            _brandDot = Place(_sheet, new Ellipse { Width = 4.5, Height = 4.5, IsHitTestVisible = false }, Program.Preview ? 132 : 93, 29);
+            _headerThemeBtn = Place(_sheet, IconKey("切换暖纸 / 暖炭", "M12,3 A9,9 0 1 0 21,12 A7,7 0 1 1 12,3", ToggleTheme), 174, 16);
+            _lookButton = Place(_sheet, NativeKey("外观", 42, 28, ToggleLooks), 205, 16);
+            _settingsButton = Place(_sheet, NativeKey("设置", 60, 28, delegate { OpenInside("overview"); }), 251, 16);
             _settingsButton.Content = Legend("M2,7 H10 M14,7 H22 M2,17 H5 M11,17 H22 M10,7 A2.7,2.7 0 1 0 15.4,7 A2.7,2.7 0 1 0 10,7 M5,17 A2.7,2.7 0 1 0 10.4,17 A2.7,2.7 0 1 0 5,17", "设置", MutedBrush());
-            _minButton = Place(_sheet, IconKey("收起为猫猫", "M4,12 H20", ToggleMode), 316, 15);
+            _minButton = Place(_sheet, IconKey("收起为灵动岛", "M6,15 L12,9 L18,15", ToggleMode), 316, 16);
 
-            _headline = Place(_sheet, Text("", 24, InkBrush(), true), 18, 62);
-            _headline.Width = 212;
-            _stamp = Place(_sheet, Text("", 11.5, MutedBrush()), 18, 99);
+            _heroRatio = Place(_sheet, Text("", 25, InkBrush(), true), 18, 60);
+            _headline = Place(_sheet, Text("", 13.5, InkBrush(), true), 68, 70);
+            _headline.Width = 162;
+            _stamp = Place(_sheet, Text("", 11, MutedBrush()), 18, 98);
             _stamp.Width = 216;
             _linkButton = Place(_sheet, NativeKey("一键连接", 100, 32, ConnectNow), 238, 74);
             RegisterRefreshControl(_linkButton);
@@ -307,6 +318,8 @@ namespace WorkstationNetKit
                 BorderThickness = new Thickness(0.75), IsHitTestVisible = false
             }, 16, 129);
             _coast = Place(_sheet, new TideKey("选择设备", CardWidth, 116, PickLight), 0, 125);
+            _coast.Opacity = 0.28;
+            _tubesOverlay = Place(_sheet, new Canvas { Width = CardWidth, Height = 116, IsHitTestVisible = false }, 0, 125);
 
             _deviceView = Place(_sheet, new Canvas { Width = CardWidth, Height = 213 }, 0, 243);
             _devicesTitle = Place(_deviceView, Text("我的设备", 12.5, MutedBrush(), true), 18, 7);
@@ -355,6 +368,10 @@ namespace WorkstationNetKit
             _system = Place(_sheet, Text("", 12.5, InkBrush(), true), 18, 474); _system.Width = 206;
             _dockNote = Place(_sheet, Text("", 11, MutedBrush()), 18, 496);
             _dockNote.Width = 208;
+            _fixBackdrop = Place(_sheet, new Border {
+                Width = 104, Height = 32, CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(0.6), IsHitTestVisible = false
+            }, 234, 478);
             _fixButton = Place(_sheet, NativeKey("一键修复", 104, 32, RepairOne), 234, 478);
 
             _setupPanel = new StackPanel();
@@ -471,18 +488,113 @@ namespace WorkstationNetKit
             return "M2,3 H22 V16 H2Z M12,16 V21 M7,21 H17";
         }
 
+        private void DrawTubes(List<HostStatus> entries, HostStatus current)
+        {
+            if (_tubesOverlay == null) return;
+            _tubesOverlay.Children.Clear();
+            if (entries == null || entries.Count == 0) return;
+            int n = entries.Count;
+            double innerLeft = 24, innerW = 308;
+            double colW = innerW / n;
+            double tubeW = Math.Min(40, Math.Max(26, colW - 14));
+            double tubeH = 60;
+            for (int i = 0; i < n; i++) {
+                var host = entries[i];
+                bool active = host == current;
+                byte st = State(host);
+                Color barCol = st == 3 ? Color.FromRgb(217, 31, 55) :
+                    st == 2 ? Color.FromRgb(234, 107, 23) :
+                    st == 1 ? Color.FromRgb(42, 174, 91) : Color.FromRgb(138, 133, 126);
+                double fillRatio = st == 1 ? 0.86 : st == 2 ? 0.60 : st == 3 ? 0.34 : 0.18;
+                double cx = innerLeft + colW * (i + 0.5);
+                double tx = Math.Round(cx - tubeW / 2.0);
+                double ty = active ? 25 : 27;
+
+                string metric = !host.Reachable ? "离线" : st == 3 ? "异常" :
+                    host.ElapsedMs < 1000 ? host.ElapsedMs + " ms" : string.Format("{0:0.#} s", host.ElapsedMs / 1000.0);
+                var mLbl = Text(metric, 9.5, active ? InkBrush() : MutedBrush(), active);
+                mLbl.Width = colW; mLbl.TextAlignment = TextAlignment.Center;
+                Place(_tubesOverlay, mLbl, innerLeft + colW * i, 9);
+
+                // Fill-only translucent ghost card depth behind selected tube
+                if (active) {
+                    Place(_tubesOverlay, new Border {
+                        Width = tubeW, Height = tubeH - 4, CornerRadius = new CornerRadius(10),
+                        Background = new SolidColorBrush(Color.FromArgb(_isLightTheme ? (byte)42 : (byte)52, barCol.R, barCol.G, barCol.B))
+                    }, tx + 4.5, ty + 2);
+                }
+
+                // Glass tube vessel
+                var vessel = new Border {
+                    Width = tubeW, Height = tubeH, CornerRadius = new CornerRadius(10),
+                    Background = _isLightTheme ? new SolidColorBrush(Color.FromArgb(195, 255, 255, 255)) : new SolidColorBrush(Color.FromArgb(85, 0, 0, 0)),
+                    BorderBrush = active ? BrandBlue : (_isLightTheme ? new SolidColorBrush(Color.FromArgb(26, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(28, 242, 239, 233))),
+                    BorderThickness = new Thickness(active ? 1.25 : 0.65),
+                    ClipToBounds = true
+                };
+                var inner = new Canvas { Width = tubeW - 2, Height = tubeH - 2 };
+                // Subtle diagonal glass hatch
+                byte hatchA = _isLightTheme ? (byte)13 : (byte)16;
+                var hatchCol = _isLightTheme ? Color.FromArgb(hatchA, 38, 34, 28) : Color.FromArgb(hatchA, 255, 255, 255);
+                for (double hx = -tubeH; hx < tubeW + tubeH; hx += 7) {
+                    inner.Children.Add(new Line { X1 = hx, Y1 = tubeH, X2 = hx + tubeH, Y2 = 0, Stroke = new SolidColorBrush(hatchCol), StrokeThickness = 0.7 });
+                }
+                // Liquid fill with smooth Cindy sine-wave meniscus crest (1:1 parity with macOS & Linux)
+                double fillH = Math.Max(9, (tubeH - 6) * fillRatio);
+                double topY = (tubeH - 3) - fillH;
+                double leftX = 2.0, rightX = tubeW - 4.0, spanW = rightX - leftX;
+                double amp = active ? 2.1 : 1.3;
+                var waveGeo = new StreamGeometry();
+                var crestPts = new PointCollection();
+                using (var gc = waveGeo.Open()) {
+                    gc.BeginFigure(new Point(leftX, tubeH - 2), true, true);
+                    int segs = 14;
+                    for (int s = 0; s <= segs; s++) {
+                        double u = (double)s / segs;
+                        double wx = leftX + u * spanW;
+                        double wy = topY + amp * Math.Sin(u * Math.PI * 2.0 + i * 1.15);
+                        var wp = new Point(wx, wy);
+                        gc.LineTo(wp, true, false);
+                        crestPts.Add(wp);
+                    }
+                    gc.LineTo(new Point(rightX, tubeH - 2), true, false);
+                }
+                waveGeo.Freeze();
+                inner.Children.Add(new WpfPath {
+                    Data = waveGeo,
+                    Fill = new LinearGradientBrush(
+                        Color.FromArgb(active ? (byte)238 : (byte)195, barCol.R, barCol.G, barCol.B),
+                        Color.FromArgb(active ? (byte)178 : (byte)122, barCol.R, barCol.G, barCol.B), 90)
+                });
+                inner.Children.Add(new Polyline {
+                    Points = crestPts,
+                    Stroke = new SolidColorBrush(Color.FromArgb(_isLightTheme ? (byte)175 : (byte)118, 255, 255, 255)),
+                    StrokeThickness = 1.05
+                });
+                vessel.Child = inner;
+                Place(_tubesOverlay, vessel, tx, ty);
+
+                var nameLbl = Text(host.Name, 10, active ? InkBrush() : MutedBrush(), active);
+                nameLbl.Width = colW; nameLbl.TextAlignment = TextAlignment.Center;
+                Place(_tubesOverlay, nameLbl, innerLeft + colW * i, 92);
+            }
+        }
+
         private void DrawRows(List<HostStatus> entries, HostStatus current)
         {
             _coast.SetCoast(entries.Select(State).ToArray(), entries.IndexOf(current), Accent[_headerActor]);
+            DrawTubes(entries, current);
             if (_drawnReport == _snapshot && _drawnLight == _isLightTheme && _hostsPanel.Children.Count == entries.Count) return;
             _hostsPanel.Children.Clear();
             _drawnReport = _snapshot;
             _drawnLight = _isLightTheme;
             int width = entries.Count > 4 ? 304 : 324;
-            var tileBg = _isLightTheme ? new SolidColorBrush(Color.FromArgb(148, 255, 255, 255)) : new SolidColorBrush(Color.FromArgb(14, 242, 239, 233));
-            var tileSel = _isLightTheme ? new SolidColorBrush(Color.FromArgb(228, 255, 255, 255)) : new SolidColorBrush(Color.FromArgb(26, 242, 239, 233));
-            var tileBorder = _isLightTheme ? new SolidColorBrush(Color.FromArgb(24, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(22, 242, 239, 233));
-            var selBorder = new SolidColorBrush(Color.FromArgb(145, 65, 124, 221));
+            var tileBg = _isLightTheme ? new SolidColorBrush(Color.FromArgb(158, 255, 255, 255)) : new SolidColorBrush(Color.FromArgb(15, 242, 239, 233));
+            var tileSel = _isLightTheme ? new SolidColorBrush(Color.FromArgb(236, 255, 255, 255)) : new SolidColorBrush(Color.FromArgb(28, 242, 239, 233));
+            var tileBorder = _isLightTheme ? new SolidColorBrush(Color.FromArgb(24, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(24, 242, 239, 233));
+            var selBorder = new SolidColorBrush(Color.FromArgb(155, 65, 124, 221));
+            var faultBorder = new SolidColorBrush(Color.FromArgb(165, 217, 31, 55));
+            var chipBg = _isLightTheme ? new SolidColorBrush(Color.FromArgb(16, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(22, 242, 239, 233));
 
             foreach (var host in entries) {
                 bool selected = host == current;
@@ -492,26 +604,38 @@ namespace WorkstationNetKit
                 string delay = !host.Reachable ? "—" : host.ElapsedMs < 1000 ? host.ElapsedMs + " ms" :
                     string.Format("{0:0.##} s", host.ElapsedMs / 1000.0);
                 Brush signal = value == 3 ? AlertBrush() : value == 2 ? WarnBrush() : value == 1 ? PassBrush() : MutedBrush();
+                Color sigCol = ((SolidColorBrush)signal).Color;
                 var row = new Canvas { Width = width, Height = 40, IsHitTestVisible = false };
                 Place(row, new Border {
                     Width = width, Height = 38, CornerRadius = new CornerRadius(12),
                     Background = selected ? tileSel : tileBg,
-                    BorderBrush = selected ? selBorder : tileBorder,
+                    BorderBrush = selected ? (value == 3 ? faultBorder : selBorder) : tileBorder,
                     BorderThickness = new Thickness(selected ? 1.0 : 0.6)
                 }, 0, 1);
                 var well = new Border {
-                    Width = 24, Height = 24, CornerRadius = new CornerRadius(7),
+                    Width = 25, Height = 25, CornerRadius = new CornerRadius(8),
                     Background = tileBg, BorderBrush = tileBorder, BorderThickness = new Thickness(0.6),
                     Child = Glyph(DeviceIcon(host), signal, 12)
                 };
-                Place(row, well, 8, 8);
-                var name = Place(row, Text(host.Name, 12.5, InkBrush(), selected), 39, 10);
-                name.MaxWidth = width - 200;
+                Place(row, well, 8, 7.5);
+                Place(row, new Ellipse { Width = 6, Height = 6, Fill = signal, Stroke = _isLightTheme ? PureWhite : Dye(0x232220), StrokeThickness = 1 }, 28, 27);
+                var name = Place(row, Text(host.Name, 12.5, InkBrush(), selected), 40, 10);
+                name.MaxWidth = width - 208;
                 name.Measure(new Size(double.PositiveInfinity, 30));
-                Place(row, Text(access, 10, LowBrush()), 46 + name.DesiredSize.Width, 12);
-                var elapsed = Place(row, Text(delay, 11, MutedBrush()), width - 122, 11);
-                elapsed.Width = 60; elapsed.TextAlignment = TextAlignment.Right;
-                Place(row, Text(state, 11.5, signal, true), width - 40, 11);
+                var rolePill = new Border {
+                    CornerRadius = new CornerRadius(7), Background = chipBg, Padding = new Thickness(5, 1, 5, 1),
+                    Child = Text(access, 9.5, MutedBrush())
+                };
+                Place(row, rolePill, 46 + name.DesiredSize.Width, 11.5);
+                var elapsed = Place(row, Text(delay, 10.5, MutedBrush()), width - 122, 11.5);
+                elapsed.Width = 58; elapsed.TextAlignment = TextAlignment.Right;
+                var statePill = new Border {
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromArgb(_isLightTheme ? (byte)28 : (byte)42, sigCol.R, sigCol.G, sigCol.B)),
+                    Padding = new Thickness(6, 1.5, 6, 1.5),
+                    Child = Text(state, 10.5, signal, true)
+                };
+                Place(row, statePill, width - 48, 9.5);
                 var key = new TideKey(host.Name + " · " + access + " · " + state, width, 43, delegate { SelectDevice(host.Id); }) {
                     Content = row, ToolTip = host.Name + " · " + Platform(host) + " · " + state + " · " + delay
                 };
@@ -522,23 +646,40 @@ namespace WorkstationNetKit
         private void DrawHistory()
         {
             _trend.Children.Clear();
-            var line = new Polyline { Stroke = MutedBrush(), StrokeThickness = 1.2 };
+            var line = new Polyline { Stroke = BrandBlue, StrokeThickness = 1.35 };
+            var area = new Polygon();
             var list = new StackPanel();
-            for (int i = 0; i < _readings.Count; i++) {
+            int totalPts = _readings.Count;
+            double denom = Math.Max(1, totalPts - 1);
+            for (int i = 0; i < totalPts; i++) {
                 var sample = _readings[i];
                 int n = Math.Max(0, sample.OkCount - sample.Warnings);
-                line.Points.Insert(0, new Point(104 - i * 6, 17 - 13.0 * n / Math.Max(1, sample.Total)));
+                double py = 17 - 13.0 * n / Math.Max(1, sample.Total);
+                if (totalPts == 1) {
+                    line.Points.Add(new Point(4.0, py));
+                    line.Points.Add(new Point(104.0, py));
+                } else {
+                    double px = 104.0 - i * 100.0 / denom;
+                    line.Points.Insert(0, new Point(px, py));
+                }
                 var t = Text(string.Format("{0}    {1} / {2} 台通过    ·    {3:0.##} 秒",
                     i == 0 ? "本次检查" : "前 " + i + " 次", n, sample.Total, sample.ElapsedMs / 1000.0), 11.5, MutedBrush());
                 t.Margin = new Thickness(0, 4, 0, 5);
                 list.Children.Add(t);
+            }
+            if (line.Points.Count > 1) {
+                area.Points.Add(new Point(line.Points.First().X, 17));
+                foreach (var p in line.Points) area.Points.Add(p);
+                area.Points.Add(new Point(line.Points.Last().X, 17));
+                area.Fill = new LinearGradientBrush(Color.FromArgb(68, 65, 124, 221), Color.FromArgb(6, 65, 124, 221), 90);
+                _trend.Children.Add(area);
             }
             _trend.Children.Add(new Line {
                 X1 = 1, Y1 = 17, X2 = 105, Y2 = 17, Stroke = LowBrush(),
                 StrokeThickness = .7, StrokeDashArray = new DoubleCollection { 1, 3 }
             });
             _trend.Children.Add(line);
-            if (line.Points.Count > 0) Place(_trend, new Ellipse { Width = 3.5, Height = 3.5, Fill = BrandBlue }, 102.2, line.Points.Last().Y - 1.75);
+            if (line.Points.Count > 0) Place(_trend, new Ellipse { Width = 4.2, Height = 4.2, Fill = BrandBlue }, 101.9, line.Points.Last().Y - 2.1);
             _logPane.Content = list;
         }
 
@@ -574,7 +715,9 @@ namespace WorkstationNetKit
                 _footerRule.Background = new SolidColorBrush(Color.FromArgb(24, 242, 239, 233));
             }
             _brandText.Foreground = InkBrush();
-            _headline.Foreground = InkBrush();
+            _islandCrown.Background = _isLightTheme ? new SolidColorBrush(Color.FromArgb(36, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(46, 242, 239, 233));
+            _brandDot.Fill = CurrentMood() == "alert" ? AlertBrush() : CurrentMood() == "warn" ? WarnBrush() : PassBrush();
+            _heroRatio.Foreground = InkBrush();
             _stamp.Foreground = MutedBrush();
             _devicesTitle.Foreground = MutedBrush();
             _caption.Foreground = InkBrush();
@@ -585,9 +728,10 @@ namespace WorkstationNetKit
             _cancelButton.Foreground = MutedBrush();
             _themeToggleButton.Foreground = MutedBrush();
             _themeToggleButton.Content = _isLightTheme ? "切暖炭" : "切暖纸";
+            _headerThemeBtn.Content = Glyph(_isLightTheme ? "M12,3 A9,9 0 1 0 21,12 A7,7 0 1 1 12,3" : "M12,7 A5,5 0 1 0 12,17 A5,5 0 1 0 12,7 M12,2 V4 M12,20 V22 M4.9,4.9 L6.3,6.3 M17.7,17.7 L19.1,19.1 M2,12 H4 M20,12 H22 M4.9,19.1 L6.3,17.7 M17.7,6.3 L19.1,4.9", MutedBrush(), 12.5);
             _settingsButton.Content = Legend("M2,7 H10 M14,7 H22 M2,17 H5 M11,17 H22 M10,7 A2.7,2.7 0 1 0 15.4,7 A2.7,2.7 0 1 0 10,7 M5,17 A2.7,2.7 0 1 0 10.4,17 A2.7,2.7 0 1 0 5,17", "设置", MutedBrush());
             _historyButton.Content = Legend("M3,5 V11 H9 M4,11 A9,9 0 1 1 5,18 M12,7 V13 L16,15", "记录", MutedBrush());
-            _minButton.Content = Glyph("M4,12 H20", MutedBrush(), 13);
+            _minButton.Content = Glyph("M6,15 L12,9 L18,15", MutedBrush(), 12);
             _addButton.Content = Glyph("M4,12 H20 M12,4 V20", MutedBrush(), 13);
 
             _avatarKey.ToolTip = Actors[_headerActor] + " · 外观";
@@ -599,14 +743,27 @@ namespace WorkstationNetKit
             bool busy = _repair != null;
             bool waiting = _repairPhase == RepairPhase.Ready;
             bool fix = CanRepair() && entries.Any(h => h.Repairable);
-            _headline.Text = _isRefreshing ? (_connecting ? "正在连接" : "正在检查") : !complete ? "检查未完成" :
-                alert ? (_snapshot.Total - passed) + " 台需处理" : "全部正常";
-            _stamp.Text = complete ? _snapshot.Total + " 台设备 · " + _lastSuccess.ToString("HH:mm") + " 更新" :
+            if (complete) {
+                _heroRatio.Text = passed + "/" + _snapshot.Total;
+                _heroRatio.Visibility = Visibility.Visible;
+                Canvas.SetLeft(_headline, _snapshot.Total >= 10 ? 82 : 68);
+                _headline.FontSize = 13.5;
+                _headline.Foreground = alert ? AlertBrush() : PassBrush();
+                _headline.Text = alert ? (_snapshot.Total - passed) + " 台需处理" : "全部正常";
+            } else {
+                _heroRatio.Text = "";
+                _heroRatio.Visibility = Visibility.Collapsed;
+                Canvas.SetLeft(_headline, 18);
+                _headline.FontSize = 21;
+                _headline.Foreground = InkBrush();
+                _headline.Text = _isRefreshing ? (_connecting ? "正在连接" : "正在检查") : "检查未完成";
+            }
+            _stamp.Text = complete ? _snapshot.Total + " 台已登记 · " + _lastSuccess.ToString("HH:mm") + " 更新" :
                 _snapshot != null ? _snapshot.Hosts.Count + " 台已返回" : _isRefreshing ? "正在读取本机状态…" : "请重新连接";
             _coast.ToolTip = complete ? string.Format("{0} / {1} 台检查通过 · 点选设备", passed, _snapshot.Total) : _stamp.Text;
             AutomationProperties.SetName(_coast, _coast.ToolTip.ToString());
             _coast.IsEnabled = !busy && entries.Count > 0;
-            _settingsButton.IsEnabled = _avatarKey.IsEnabled = _lookButton.IsEnabled = _addButton.IsEnabled = !busy;
+            _settingsButton.IsEnabled = _avatarKey.IsEnabled = _lookButton.IsEnabled = _addButton.IsEnabled = _headerThemeBtn.IsEnabled = !busy;
             _linkButton.IsEnabled = !busy && !_isRefreshing;
             _fixButton.IsEnabled = fix;
 
@@ -615,10 +772,13 @@ namespace WorkstationNetKit
             Brush ctaFg = _isLightTheme ? PureWhite : Ink;
             _linkButton.SetSurface(lead ? 1 : 2, lead ? ctaBg : (_isLightTheme ? 0x26221cu : 0xf2efe9u));
             _linkButton.Content = Legend("M9,7 H6 A5,5 0 0 0 6,17 H10 M14,7 H18 A5,5 0 0 1 18,17 H14 M8,12 H16",
-                _connecting ? "连接中" : "一键连接", lead ? ctaFg : _linkButton.IsEnabled ? InkBrush() : LowBrush(), true);
+                _connecting ? "连接中" : "一键连接", lead ? ctaFg : _linkButton.IsEnabled ? InkBrush() : MutedBrush(), true);
 
+            _fixBackdrop.Visibility = fix ? Visibility.Collapsed : Visibility.Visible;
+            _fixBackdrop.Background = _isLightTheme ? new SolidColorBrush(Color.FromArgb(16, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(20, 242, 239, 233));
+            _fixBackdrop.BorderBrush = _isLightTheme ? new SolidColorBrush(Color.FromArgb(24, 38, 34, 28)) : new SolidColorBrush(Color.FromArgb(26, 242, 239, 233));
             _fixButton.SetSurface(fix ? 1 : 2, fix ? ctaBg : (_isLightTheme ? 0x26221cu : 0xf2efe9u));
-            _fixButton.Content = Legend("M9,6 L15,12 9,18", "一键修复", fix ? ctaFg : LowBrush(), fix, true, fix ? Crimson : LowBrush());
+            _fixButton.Content = Legend("M9,6 L15,12 9,18", "一键修复", fix ? ctaFg : MutedBrush(), fix, true, fix ? Crimson : MutedBrush());
             _fixButton.ToolTip = fix ? "核对故障设备与操作" : alert ? "只读、离线或需要手动处理的设备不能自动修复" : "当前无需修复";
 
             DrawRows(entries, active);
