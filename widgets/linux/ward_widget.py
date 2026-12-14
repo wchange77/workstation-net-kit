@@ -133,7 +133,7 @@ window.wnk-transparent {
 .wnk-card-shell {
     background-image: linear-gradient(135deg, #312924 0%, #232220 45%, #1e1d1c 100%);
     border-radius: 20px;
-    border: 1px solid rgba(242, 239, 233, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(242, 239, 233, 0.12);
     color: #f2efe9;
 }
 .wnk-card-shell.sea-0 { background-image: linear-gradient(135deg, #2d2926 0%, #232220 48%, #1e1d1c 100%); }
@@ -143,7 +143,7 @@ window.wnk-transparent {
 /* Cindy Quota-Tray Light Mode (Warm Paper) */
 .wnk-card-shell.cindy-light {
     background-image: linear-gradient(135deg, #f5eee5 0%, #eceae4 48%, #e7e5e0 100%);
-    border: 1px solid rgba(38, 34, 28, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(38, 34, 28, 0.12);
     color: #26221c;
 }
 .tide-logo { font-size: 14px; font-weight: 500; color: #f2efe9; }
@@ -176,12 +176,12 @@ window.wnk-transparent {
 .wnk-transparent button.wnk-optic.tide-dark-cta { color: #ffffff; font-size: 12px; font-weight: 600; }
 .wnk-transparent button.wnk-optic.tide-solid.tide-white { background-color: #f2efe9; border-radius: 999px; }
 .wnk-transparent button.wnk-optic.tide-solid.tide-dark-cta { background-color: #1f1e1c; border-radius: 999px; }
-.tide-row-tile { background-color: rgba(242, 239, 233, 0.05); border: 1px solid rgba(242, 239, 233, 0.08); border-radius: 12px; }
-.tide-selected { background-color: rgba(242, 239, 233, 0.11); border: 1px solid rgba(65, 124, 221, 0.58); border-radius: 12px; }
-.tide-fault-row { background-color: rgba(248, 113, 113, 0.10); border: 1px solid rgba(248, 113, 113, 0.45); border-radius: 12px; }
-.cindy-light .tide-row-tile { background-color: rgba(255, 255, 255, 0.58); border: 1px solid rgba(38, 34, 28, 0.09); border-radius: 12px; }
-.cindy-light .tide-selected { background-color: rgba(255, 255, 255, 0.90); border: 1px solid rgba(65, 124, 221, 0.65); border-radius: 12px; }
-.cindy-light .tide-fault-row { background-color: rgba(217, 31, 55, 0.09); border: 1px solid rgba(217, 31, 55, 0.40); border-radius: 12px; }
+.tide-row-tile { background-color: rgba(242, 239, 233, 0.05); box-shadow: inset 0 0 0 1px rgba(242, 239, 233, 0.08); border-radius: 12px; }
+.tide-selected { background-color: rgba(242, 239, 233, 0.11); box-shadow: inset 0 0 0 1px rgba(65, 124, 221, 0.58); border-radius: 12px; }
+.tide-fault-row { background-color: rgba(248, 113, 113, 0.10); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.45); border-radius: 12px; }
+.cindy-light .tide-row-tile { background-color: rgba(255, 255, 255, 0.58); box-shadow: inset 0 0 0 1px rgba(38, 34, 28, 0.09); border-radius: 12px; }
+.cindy-light .tide-selected { background-color: rgba(255, 255, 255, 0.90); box-shadow: inset 0 0 0 1px rgba(65, 124, 221, 0.65); border-radius: 12px; }
+.cindy-light .tide-fault-row { background-color: rgba(217, 31, 55, 0.09); box-shadow: inset 0 0 0 1px rgba(217, 31, 55, 0.40); border-radius: 12px; }
 .wnk-sub { color: #a8a39b; font-size: 11px; }
 .wnk-notice-ok {
     background-color: rgba(42, 174, 91, 0.16);
