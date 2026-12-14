@@ -26,17 +26,17 @@ namespace WorkstationNetKit
 
         private Grid BuildInside()
         {
-            _inside = new Grid { Visibility=Visibility.Collapsed, Background=Dye(0x202222),
-                Clip=new RectangleGeometry(new Rect(0,0,CardWidth,CardHeight),18,18) };
+            _inside = new Grid { Visibility=Visibility.Collapsed, Background=Dye(0x181818),
+                Clip=new RectangleGeometry(new Rect(0,0,CardWidth,CardHeight),20,20) };
             _inside.RowDefinitions.Add(new RowDefinition { Height=new GridLength(44) });
             _inside.RowDefinitions.Add(new RowDefinition());
             var bar = new Canvas { Background=Brushes.Transparent, Cursor=Cursors.SizeAll };
             bar.MouseLeftButtonDown += OnDragHandleMouseDown;
             _inside.Children.Add(bar);
-            _backButton = Place(bar, NativeKey("‹   返回", 64, 32, BackInside), 3, 6);
+            _backButton = Place(bar, NativeKey("‹   返回", 64, 30, BackInside), 4, 7);
             _backButton.Foreground = Paper;
-            Place(bar,new Border {Background=Dye(0x353838), Width=1, Height=16},76,14);
-            Place(bar, Text("设置",13,Muted),88,13);
+            Place(bar,new Border {Background=new SolidColorBrush(Color.FromArgb(28,242,239,233)), Width=1, Height=15},76,15);
+            Place(bar, Text("设置",12.5,Muted),88,13);
             Place(bar, Text("巡线台",12,Low),296,14);
             _slot = new Grid();
             Grid.SetRow(_slot,1);
@@ -101,6 +101,8 @@ namespace WorkstationNetKit
             _showHistory=_showLooks=false;
             _showSettings=true;
             _sheet.Visibility=Visibility.Collapsed;
+            _inside.Background = _isLightTheme ? Dye(0xf2f2ed) : Dye(0x181818);
+            _backButton.Foreground = InkBrush();
             _inside.Visibility=Visibility.Visible;
             _settingsPane.Visibility=Visibility.Collapsed;
             _insideMessage.Visibility=Visibility.Visible;
@@ -141,7 +143,8 @@ namespace WorkstationNetKit
                 if (!match.Success || child.HasExited) throw new InvalidDataException();
                 int port=int.Parse(match.Groups[1].Value);
                 if (port>65535) throw new InvalidDataException();
-                string page="http://127.0.0.1:"+port+"/?panel=1&role="+_headerActor+"#"+section;
+                string mode = _isLightTheme ? "light" : "dark";
+                string page="http://127.0.0.1:"+port+"/?panel=1&role="+_headerActor+"&mode="+mode+"#"+section;
 
                 // WPF uses a transparent, scaled window: an HWND-backed control
                 // would obscure the chrome or be invisible. Keep the profile private.
@@ -162,7 +165,7 @@ namespace WorkstationNetKit
                 var options=env.CreateCoreWebView2ControllerOptions();
                 options.IsInPrivateModeEnabled=true;
                 var view=new WebView2CompositionControl {
-                    DefaultBackgroundColor=System.Drawing.Color.FromArgb(32,34,34)
+                    DefaultBackgroundColor=_isLightTheme ? System.Drawing.Color.FromArgb(242,242,237) : System.Drawing.Color.FromArgb(24,24,24)
                 };
                 _browser=view;
                 _slot.Children.Add(view);

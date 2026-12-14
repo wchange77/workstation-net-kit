@@ -508,7 +508,7 @@ setTimeout(()=>{
   const ready=root.dataset.screen===destination && root.dataset.panel==="inside" &&
     getComputedStyle(document.querySelector(".widget-stage")).visibility==="visible" &&
     document.getElementById("view-"+destination).getBoundingClientRect().width>0;
-  document.title=before.unloaded && before.closed && before.paper==="rgb(32, 34, 34)" && ready
+  document.title=before.unloaded && before.closed && before.paper==="rgb(24, 24, 24)" && ready
     ? "PASS cold" : "FAIL "+JSON.stringify({before,ready});
 },200);
 """

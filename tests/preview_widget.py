@@ -13,10 +13,10 @@ STUDIO = """
   <h1>巡线台 · 外观</h1>
   <p>切换外观和场景，体验同一组模拟数据。这里不会读取设备或写入网络设置。</p>
   <div class="editions">
-    <button data-preset="route ocean cat"><i></i><span>01　深海巡线<small>岬灯猫 · 沿线核对</small></span></button>
-    <button data-preset="grid atelier operator"><i></i><span>02　晴空仪表<small>巡线员 · 并排比较</small></span></button>
+    <button data-preset="route ocean cat"><i></i><span>01　暖纸巡线<small>岬灯猫 · 纸墨浅色</small></span></button>
+    <button data-preset="grid atelier operator"><i></i><span>02　经典仪表<small>巡线员 · 并排卡片</small></span></button>
     <button data-preset="ledger paper none"><i></i><span>03　暖砂清单<small>无角色 · 高密度阅读</small></span></button>
-    <button data-preset="focus iris cat"><i></i><span>04　紫藤专注<small>大图 · 一个结论</small></span></button>
+    <button data-preset="focus iris cat"><i></i><span>04　炭黑专注<small>大图 · 暖炭深色</small></span></button>
   </div>
   <label>模拟场景
     <select id="scenario">

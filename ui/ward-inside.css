@@ -1,110 +1,180 @@
-/* Interior of the desktop window. No inset mini-window or separate style prompt. */
-/* The parser can paint before app.js binds the host theme, labels and
-   destination. Keep the native backing color until showView selects it. */
-:root:not([data-screen]) body { background:#202222; }
-:root:not([data-screen]) .widget-stage { display:none; }
+/* Interior of the native desktop window (Cindy Dark & Cindy Light synchronized).
+ * Keep the exact native backing color (#181818) before app.js executes to guarantee zero flash. */
+:root:not([data-screen]) body { background: #181818; }
+:root:not([data-screen]) .widget-stage { display: none; }
 
 :root[data-panel="inside"] {
-  color-scheme:dark;
-  --canvas:#202222; --paper:#202222; --raised:#2c2f2e; --well:#191b1b;
-  --ink:#f0eeea; --secondary:#c2c5c0; --dim:#a6aca8;
-  --line:#deded824; --glint:#fffef51a; --tint:#b3e3db0e;
-  --key:#acdccc; --key-end:#99cbbd; --on-key:#1b2925;
-  --pass:#97dac3; --warn:#edb67e; --danger:#ff9f80; --lift:#05050518;
-  --gutter:17px;
-  background:var(--paper);
-  scrollbar-color:#626964 transparent;
+  color-scheme: dark;
+  --canvas: #181818;
+  --paper: #181818;
+  --raised: #1F1F1F;
+  --raised-soft: #1D1D1D;
+  --well: rgba(255, 255, 255, 0.06);
+  --well-solid: #232220;
+  --ink: rgba(255, 255, 255, 0.86);
+  --ink-strong: #F2EFE9;
+  --secondary: rgba(242, 239, 233, 0.60);
+  --dim: rgba(242, 239, 233, 0.42);
+  --line: rgba(242, 239, 233, 0.10);
+  --line-strong: rgba(242, 239, 233, 0.18);
+  --glint: rgba(255, 255, 255, 0.07);
+  --tint: rgba(242, 239, 233, 0.06);
+  --tint-hover: rgba(242, 239, 233, 0.11);
+  --key: #F2EFE9;
+  --key-end: #E2DFD9;
+  --key-pressed: #D4D1CB;
+  --on-key: #151515;
+  --pass: #2AAE5B;
+  --pass-dot: #2AAE5B;
+  --warn: #F3A115;
+  --warn-dot: #EA6B17;
+  --danger: #F87171;
+  --lift: rgba(0, 0, 0, 0.30);
+  --seg-track: rgba(255, 255, 255, 0.06);
+  --seg-active: #2E2D2B;
+  --seg-border: rgba(242, 239, 233, 0.12);
+  --gutter: 16px;
+  background: var(--paper);
+  scrollbar-color: rgba(242, 239, 233, 0.18) transparent;
 }
-:root[data-panel][data-role="0"] { --key:#a2d6de; --key-end:#87c8d2; }
-:root[data-panel][data-role="2"] { --key:#bed8ea; --key-end:#a3c3d7; }
-:root[data-panel][data-role="3"] { --key:#edd2aa; --key-end:#d6b78a; }
-:root[data-panel][data-role="4"] { --key:#d3c8e8; --key-end:#beb1d8; }
-:root[data-panel] body, :root[data-panel] .widget-stage { background:var(--paper); padding:0; margin:0; }
-:root[data-panel] .widget { width:100%; border-radius:0; box-shadow:none; min-height:100vh; }
-:root[data-panel] .widget-bar { justify-content:flex-end; padding:8px 13px 0; background:none; }
-:root[data-panel] .scenery, :root[data-panel] .cover::before { top:0; }
-:root[data-panel] :is(.brand,#btn-theme) { display:none; }
-:root[data-panel] .bar-actions { background:#151b1f74; border:0; box-shadow:none; color:#fff; }
-:root[data-panel] .bar-actions button { padding-inline:6px; min-width:28px; min-height:27px; font-size:11px; }
-:root[data-panel] .cover { min-height:131px; gap:3px; color:#fff; }
+
+/* Synchronized Cindy Light interior when user toggles Light mode on native tray */
+:root[data-panel="inside"][data-mode="light"] {
+  color-scheme: light;
+  --canvas: #F2F2ED;
+  --paper: #F2F2ED;
+  --raised: #FDFDF8;
+  --raised-soft: #FAFAF5;
+  --well: rgba(38, 34, 28, 0.055);
+  --well-solid: #EAE8E1;
+  --ink: rgba(38, 34, 28, 0.90);
+  --ink-strong: #1F1E1C;
+  --secondary: rgba(38, 34, 28, 0.60);
+  --dim: rgba(38, 34, 28, 0.44);
+  --line: rgba(38, 34, 28, 0.09);
+  --line-strong: rgba(38, 34, 28, 0.16);
+  --glint: rgba(255, 255, 255, 0.85);
+  --tint: rgba(38, 34, 28, 0.05);
+  --tint-hover: rgba(38, 34, 28, 0.09);
+  --key: #3C3F43;
+  --key-end: #2E3237;
+  --key-pressed: #25282C;
+  --on-key: #FCFCFC;
+  --pass: #177C3C;
+  --pass-dot: #2AAE5B;
+  --warn: #C4510E;
+  --warn-dot: #EA6B17;
+  --danger: #D91F37;
+  --lift: rgba(0, 0, 0, 0.08);
+  --seg-track: rgba(38, 34, 28, 0.06);
+  --seg-active: #FDFDF8;
+  --seg-border: rgba(38, 34, 28, 0.08);
+  scrollbar-color: rgba(38, 34, 28, 0.18) transparent;
+}
+
+:root[data-panel] body, :root[data-panel] .widget-stage { background: var(--paper); padding: 0; margin: 0; }
+:root[data-panel] .widget { width: 100%; border-radius: 0; border: 0; box-shadow: none; min-height: 100vh; }
+:root[data-panel] .widget-bar { justify-content: flex-end; padding: 8px 13px 0; background: none; border: 0; }
+:root[data-panel] .scenery, :root[data-panel] .cover::before { top: 0; }
+:root[data-panel] :is(.brand, #btn-theme) { display: none; }
+:root[data-panel] .bar-actions { background: rgba(24, 24, 24, 0.62); border: 0.75px solid rgba(255, 255, 255, 0.15); box-shadow: none; color: #F2EFE9; }
+:root[data-panel] .bar-actions button { padding-inline: 6px; min-width: 26px; min-height: 25px; font-size: 11px; }
+:root[data-panel] .cover { min-height: 116px; gap: 2px; color: #F5F4EE; }
 :root[data-panel] .cover::before {
-  background:linear-gradient(90deg,#111716af,transparent 89%),linear-gradient(0deg,#202222 0%,#20222230 65%,#20222230);
+  background:
+    linear-gradient(92deg, rgba(24, 24, 24, 0.82), transparent 88%),
+    linear-gradient(0deg, var(--paper) 0%, rgba(24, 24, 24, 0.28) 64%, rgba(24, 24, 24, 0.28));
 }
-:root[data-panel] .hero-copy { text-align:left; padding:2px 52px 18px var(--gutter); color:#f5f5f0; }
-:root[data-panel] .hero-copy #ward-title { margin:3px 0; color:#f5f5f0; font:650 20px/1.33 var(--sans); letter-spacing:0; }
-:root[data-panel] #ward-dialogue { max-width:100%; margin:0; color:#dee5e1; font-size:12px; line-height:1.45; }
-:root[data-panel] #ward-stamp { font:500 11px/1.3 var(--sans); color:#d4e6e0; }
-:root[data-panel] #cover-guide { bottom:18px; right:14px; width:28px; height:28px; }
-/* The standalone sky layout has a light caption plate. The native shell
-   instead carries one ink/scrim treatment across every illustration. */
-:root[data-panel][data-screen][data-layout=grid] .hero-copy {
-  background:none; text-shadow:0 1px 7px #0619208c;
+:root[data-panel][data-mode="light"] .cover::before {
+  background:
+    linear-gradient(92deg, rgba(24, 22, 20, 0.72), transparent 88%),
+    linear-gradient(0deg, rgba(242, 242, 237, 0.96) 0%, rgba(24, 22, 20, 0.34) 48%, rgba(24, 22, 20, 0.25));
 }
-:root[data-panel][data-layout=grid][data-screen] #ward-dialogue { color:#dee5e1; }
-:root[data-panel][data-layout=grid][data-screen] #ward-stamp {
-  color:#d4e6e0; background:none; padding:0;
-}
-:root[data-panel][data-layout=grid] .stamp-ok::before { background:var(--pass); }
-:root[data-panel][data-layout=grid] .stamp-warn::before { background:var(--warn); }
-:root[data-panel][data-layout=grid] .stamp-danger::before { background:var(--danger); }
+:root[data-panel] .hero-copy { text-align: left; padding: 1px 48px 12px var(--gutter); color: #F5F4EE; }
+:root[data-panel] .hero-copy #ward-title { margin: 2px 0; color: #F5F4EE; font: 500 18.5px/1.28 var(--sans); letter-spacing: -0.015em; }
+:root[data-panel] #ward-dialogue { max-width: 100%; margin: 0; color: rgba(242, 239, 233, 0.80); font-size: 11.5px; line-height: 1.4; }
+:root[data-panel] #ward-stamp { font: 500 10.5px/1.3 var(--sans); color: #F2EFE9; background: rgba(24, 24, 24, 0.56); }
+:root[data-panel] #cover-guide { bottom: 12px; right: 14px; width: 28px; height: 28px; min-height: 28px; }
+
+/* Keep uniform scrim treatment across all embedded roles */
+:root[data-panel][data-screen][data-layout="grid"] .hero-copy { background: none; text-shadow: 0 1px 7px rgba(0, 0, 0, 0.50); }
+:root[data-panel][data-layout="grid"][data-screen] #ward-dialogue { color: rgba(242, 239, 233, 0.80); }
+:root[data-panel][data-layout="grid"][data-screen] #ward-stamp { color: #F2EFE9; background: rgba(24, 24, 24, 0.56); padding: 2px 8px 2px 6px; }
+
 :root[data-panel] .sheet {
-  padding:0 var(--gutter) 4px; border-radius:0; background:var(--paper);
-  box-shadow:none; margin:0; min-height:0;
+  padding: 4px var(--gutter) 6px;
+  border-radius: 0;
+  background: var(--paper);
+  border-top: 0;
+  margin: 0;
+  min-height: 0;
 }
-:root[data-panel] .sticky-controls { background:var(--paper); margin:0; padding:0; }
+:root[data-panel] .sticky-controls { background: var(--paper); margin: 0; padding: 0; }
 :root[data-panel] .view-bar {
-  margin:0; display:flex; justify-content:space-between; align-items:center; gap:3px;
-  padding:0; border-radius:0; background:none; box-shadow:none; border:0; border-bottom:1px solid var(--line);
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: 999px;
+  background: var(--seg-track);
+  border: 1px solid var(--line);
 }
 :root[data-panel] .view-bar button {
-  background:none; border:0; padding:0 3px; min-height:35px; font:500 12px/1.4 var(--sans);
-  border-bottom:2px solid transparent; border-radius:0; color:var(--dim); box-shadow:none;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0 4px;
+  min-height: 26px;
+  font: 500 11.5px/1.35 var(--sans);
+  border-radius: 999px;
+  color: var(--secondary);
+  box-shadow: none;
 }
-:root[data-panel] .view-bar .ico { display:none; }
-:root[data-panel] .view-bar button[aria-pressed=true] { border-color:var(--key); color:var(--ink); font-weight:650; }
-:root[data-panel] .station { padding:9px 0 6px; font-size:11px; }
-:root[data-panel] .hud-row { padding:4px 0; min-height:31px; gap:5px; }
-:root[data-panel] .hud-row dt, :root[data-panel] .hud-row dd { font-size:12.5px; }
-:root[data-panel] .hud-row dt { gap:7px; }
-:root[data-panel] .glyph { width:20px; height:20px; box-shadow:none; background:none; }
-:root[data-panel] .action-row { margin-top:7px; padding-top:3px; gap:9px; }
-:root[data-panel] .action-row button { min-height:36px; padding:7px; border-radius:11px; font-size:12.5px; }
-:root[data-panel] .drawer { background:var(--raised); box-shadow:none; border-radius:10px; }
-:root[data-panel] .drawer-head { padding:10px 12px; }
-:root[data-panel] #changes .drawer-head { padding-block:6px; }
-:root[data-panel] .drawer-title { font-size:13px; }
-:root[data-panel][data-layout=grid] .hud-row { padding:6px 8px; }
-:root[data-panel][data-layout=ledger] .hud-rows { padding-bottom:0; border-bottom:0; }
-:root[data-panel][data-layout=focus] .sheet { background:var(--paper); }
-:root[data-panel][data-layout=focus] #focus-toggle { display:none; }
-:root[data-panel][data-layout=focus] #focus-toggle + .hud-rows { display:grid; }
-:root[data-panel] #fleet-keys:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; }
+:root[data-panel] .view-bar .ico { display: none; }
+:root[data-panel] .view-bar button[aria-pressed="true"] {
+  background: var(--seg-active);
+  border-color: var(--seg-border);
+  color: var(--ink-strong);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+:root[data-panel] .station { padding: 5px 2px 4px; font-size: 11px; }
+:root[data-panel] .hud-rows { padding: 2px; border-radius: 12px; gap: 0; }
+:root[data-panel] .hud-row { padding: 3px 6px; min-height: 27px; gap: 6px; }
+:root[data-panel] .hud-row dt, :root[data-panel] .hud-row dd { font-size: 12px; }
+:root[data-panel] .hud-row dt { gap: 7px; }
+:root[data-panel] .glyph { width: 19px; height: 19px; border: none; background: transparent; }
+:root[data-panel] .action-row { margin-top: 6px; margin-bottom: 4px; padding-top: 0; gap: 8px; }
+:root[data-panel] .action-row button { min-height: 32px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+:root[data-panel] .drawer { background: var(--raised); border-radius: 12px; }
+:root[data-panel] .drawer-head { padding: 9px 11px; }
+:root[data-panel] #changes .drawer-head { padding-block: 5px; }
+:root[data-panel] .drawer-title { font-size: 12.5px; }
+:root[data-panel][data-layout="grid"] .hud-row { padding: 6px 8px; }
+:root[data-panel][data-layout="ledger"] .hud-rows { padding-bottom: 0; border-bottom: 0; }
+:root[data-panel][data-layout="focus"] .sheet { background: var(--paper); border: 0; box-shadow: none; margin: 0; }
+:root[data-panel][data-layout="focus"] #focus-toggle { display: none; }
+:root[data-panel][data-layout="focus"] #focus-toggle + .hud-rows { display: grid; }
+
+:root[data-panel] #fleet-keys:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 :root[data-panel] #fleet-keys button {
-  padding:0 9px; color:var(--ink); background:var(--raised); text-shadow:none;
-  border:1px solid var(--line); border-radius:9px; min-height:34px; font-size:12px;
+  padding: 0 10px; color: var(--ink); background: var(--raised); text-shadow: none;
+  border: 1px solid var(--line); border-radius: 999px; min-height: 33px; font-size: 12px;
 }
-:root[data-panel] #fleet-keys button:disabled { color:var(--dim); }
-:root[data-panel] #fleet-keys #fleet-repair:enabled { background:#ffc4a6; color:#262322; }
+:root[data-panel] #fleet-keys button:disabled { color: var(--dim); }
+:root[data-panel] #fleet-keys #fleet-repair:enabled { background: #F70121; color: #FFFFFF; border-color: transparent; }
 :root[data-panel] #fleet-keys:not(:has(#fleet-repair:enabled)) #fleet-refresh:enabled {
-  background:linear-gradient(155deg,var(--key),var(--key-end)); color:var(--on-key);
+  background: var(--key); color: var(--on-key); border-color: transparent;
 }
-:root[data-panel] :is(.btn-full,.mini-action,#fleet-keys button) {
-  box-shadow:inset 0 1px #ffffff25, inset 0 -1px #05070628, 0 2px 3px #0d17131e;
-}
-:root[data-panel] .device-row { border-radius:9px; min-height:47px; }
-:root[data-panel] button:not(:disabled):hover { filter:brightness(1.09); }
-@media(prefers-reduced-motion:no-preference) {
-  /* The spring already interpolates the pose. A second transition on
-     transform restarts on each frame and can keep short taps flat. */
-  :root[data-panel] :is(.hud-row,button,summary,select,input,textarea),
-  :root[data-panel] .hud-row:has(.metric-action:hover) { transition-property:background-color,box-shadow; }
+:root[data-panel] .device-row { border-radius: 10px; min-height: 46px; }
+:root[data-panel] button:not(:disabled):hover { filter: brightness(1.04); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-panel] :is(.hud-row, button, summary, select, input, textarea),
+  :root[data-panel] .hud-row:has(.metric-action:hover) { transition-property: background-color, border-color, box-shadow; }
   :root[data-panel] [data-kinetic]:not(:disabled) {
-    transform:perspective(520px) rotateX(var(--press-pitch,0deg)) rotateY(var(--press-yaw,0deg));
-  }
-  :root[data-panel] :is(.btn-full,.mini-action,#fleet-keys button)[data-kinetic=press] {
-    box-shadow:inset 0 2px 4px #060e132a,inset 0 -1px #fffffe16;
+    transform: perspective(520px) rotateX(var(--press-pitch, 0deg)) rotateY(var(--press-yaw, 0deg));
   }
 }
-@media(forced-colors:active) {
-  :root[data-panel] .view-bar button[aria-pressed=true] { outline:1px solid Highlight; }
+@media (forced-colors: active) {
+  :root[data-panel] .view-bar button[aria-pressed="true"] { outline: 1px solid Highlight; }
 }

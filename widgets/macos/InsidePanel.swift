@@ -11,6 +11,7 @@ final class WardPanel: NSPanel {
 /// neither a native message bridge nor access to the user's browser data.
 struct InsidePanel: NSViewRepresentable {
     let page: URL
+    var light: Bool = false
     let failed: () -> Void
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
@@ -49,7 +50,9 @@ struct InsidePanel: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = false
         view.navigationDelegate = context.coordinator
-        view.underPageBackgroundColor = NSColor(white: 0.13, alpha: 1)
+        view.underPageBackgroundColor = light
+            ? NSColor(red: 0.949, green: 0.949, blue: 0.929, alpha: 1) // Cindy Light #F2F2ED
+            : NSColor(red: 0.094, green: 0.094, blue: 0.094, alpha: 1) // Cindy Dark #181818
         view.load(URLRequest(url: page, timeoutInterval: 15))
         return view
     }

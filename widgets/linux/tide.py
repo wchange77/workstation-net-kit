@@ -72,8 +72,11 @@ class Optic:
             return
         self.kind, self.tint = kind, tint
         skin = self.key.get_style_context()
-        light_key = kind == 1 or (kind == 3 and tint >= 0x800000)
-        for style, on in (("tide-white", light_key), ("tide-solid", light_key and not self.render)):
+        r, g, b = (tint >> 16) & 255, (tint >> 8) & 255, tint & 255
+        bright = (r * 299 + g * 587 + b * 114) >= 145000
+        light_key = (kind in (1, 3)) and bright
+        dark_solid = (kind in (1, 3)) and not bright
+        for style, on in (("tide-white", light_key), ("tide-dark-cta", dark_solid), ("tide-solid", (kind in (1, 3)) and not self.render)):
             (skin.add_class if on else skin.remove_class)(style)
         self._paint()
 

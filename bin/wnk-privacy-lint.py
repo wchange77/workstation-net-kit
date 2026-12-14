@@ -202,6 +202,12 @@ def iter_all_files(root: Path) -> Iterable[Path]:
             if fn == ".privacy-deny.local":
                 continue
             p = Path(dirpath) / fn
+            if fn == ".git" and p.parent == root:
+                try:
+                    if p.read_bytes().startswith(b"gitdir:"):
+                        continue
+                except OSError:
+                    pass
             if p.suffix.lower() in BINARY_EXTS:
                 continue
             yield p
