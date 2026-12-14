@@ -202,6 +202,84 @@ class GalleryTests(unittest.TestCase):
                     server.shutdown()
                     thread.join(timeout=5)
 
+    @unittest.skipUnless(os.environ.get("WNK_TEST_BROWSER"), "set WNK_TEST_BROWSER to Chromium")
+    def test_conversational_setup_agent_painless_flow(self):
+        """End-to-end local conversational agent flow: paste URI -> masked bubble -> confirm save -> deploy -> 60s apply -> confirm."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "local/machine.json"
+            ui = root / "ui"
+            shutil.copytree(ROOT / "ui", ui)
+            with (ui / "app.js").open("a", encoding="utf-8") as script:
+                script.write(r"""
+;(async () => {
+  const id = k => document.getElementById(k);
+  async function until(fn, label) {
+    for (let i = 0; i < 120; i++) {
+      const val = fn();
+      if (val) return val;
+      await new Promise(r => setTimeout(r, 20));
+    }
+    throw Error(label);
+  }
+  try {
+    await until(() => document.querySelectorAll("#agent-stream .agent-chip").length > 0, "greeting chips");
+    const demoCred = "e2e-agent-fixture-4242";
+    const input = id("agent-input");
+    input.value = "hy2://" + demoCred + "@edge.example.test:443?sni=edge.example.test#🇯🇵东京主线";
+    id("agent-send").click();
+    await until(() => document.querySelector("#agent-stream .agent-card .agent-btn-cta"), "save card");
+    if (id("agent-stream").textContent.includes(demoCred)) throw Error("secret echoed in chat");
+    document.querySelector("#agent-stream .agent-card .agent-btn-cta").click();
+    const deployBtn = await until(() => {
+      const btns = [...document.querySelectorAll("#agent-stream .agent-btn-cta")];
+      return btns.find(b => /启动|Validate/.test(b.textContent));
+    }, "deploy card");
+    deployBtn.click();
+    const applyBtn = await until(() => {
+      const btns = [...document.querySelectorAll("#agent-stream .agent-btn-cta")];
+      return btns.find(b => /试运行|Apply/.test(b.textContent));
+    }, "apply card");
+    applyBtn.click();
+    const lockBtn = await until(() => {
+      const btns = [...document.querySelectorAll("#agent-stream .agent-btn-cta")];
+      return btns.find(b => /锁定生效|lock it in/i.test(b.textContent));
+    }, "armed fuse card");
+    lockBtn.click();
+    await until(() => /全部配置完成|All set/.test(id("agent-stream").textContent), "done card");
+    if (document.documentElement.scrollWidth > innerWidth + 1) throw Error("agent overflow");
+    document.title = "PASS agent";
+  } catch (e) {
+    document.title = "FAIL " + e.message;
+  }
+})();
+""")
+            agent_mod = UI._load_sibling("wnk_setup_agent", "wnk-setup-agent.py")
+            env_mod = UI._load_sibling("wnk_env", "wnk-env.py")
+            handler = UI.make_handler(str(cfg), str(root / "state"), ui)
+            with patch.object(env_mod, "_find_mihomo_bin", return_value="/usr/local/bin/mihomo"), \
+                    patch.object(agent_mod, "deploy_and_start_mihomo", return_value={"ok": True, "listening": True, "controller_ok": True, "port": 7897, "method": "managed"}), \
+                    patch.object(agent_mod, "apply_proxy_from_ui", return_value=({"ok": True, "status": "armed", "fuse_secs": 60}, ("TOK_SECRET_E2E", "ui-apply:e2e"))), \
+                    patch.object(agent_mod, "confirm_proxy_from_ui", return_value={"ok": True, "status": "confirmed"}), \
+                    UI.LoopbackServer(0, handler) as server:
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    page = subprocess.run([
+                        os.environ["WNK_TEST_BROWSER"], "--headless", "--disable-background-networking",
+                        "--disable-extensions", "--disable-sync", "--no-first-run", "--disable-gpu",
+                        "--window-size=356,530", f"--user-data-dir={tmp}/browser", "--virtual-time-budget=9000",
+                        "--dump-dom", f"http://127.0.0.1:{server.server_port}/#setup",
+                    ], capture_output=True, check=True, timeout=45)
+                    title = page.stdout.decode().split("<title>")[1].split("</title>")[0]
+                    self.assertEqual(title, "PASS agent")
+                    self.assertTrue(cfg.is_file())
+                    self.assertTrue((cfg.parent / "vps-nodes.yaml").is_file())
+                    self.assertNotIn("TOK_SECRET_E2E", page.stdout.decode())
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=5)
+
     @unittest.skipUnless(shutil.which("node"), "optional Node.js state tests")
     def test_state_model(self):
         subprocess.run(["node", "--test", "tests/ward-state.test.js", "tests/ward-mesh.test.js"], cwd=ROOT,

@@ -583,7 +583,7 @@ namespace WorkstationNetKit
             itemRefresh.Click += delegate { Dispatcher.BeginInvoke(new Action(delegate { TriggerRefresh(); TriggerDoctorRefresh(); })); };
             menu.Items.Add(itemRefresh);
 
-            Forms.ToolStripMenuItem itemSetup = new Forms.ToolStripMenuItem("环境与一键安装");
+            Forms.ToolStripMenuItem itemSetup = new Forms.ToolStripMenuItem("对话配置向导");
             itemSetup.Click += delegate
             {
                 Dispatcher.BeginInvoke(new Action(delegate

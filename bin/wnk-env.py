@@ -70,11 +70,15 @@ def _find_mihomo_bin() -> str | None:
             Path("/usr/local/bin/mihomo"),
             Path("/opt/homebrew/bin/mihomo"),
             Path("/usr/bin/verge-mihomo"),
+            Path("/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo"),
         ]
     elif WIN:
+        la = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData/Local"))
         extra = [
+            la / "workstation-net-kit/mihomo/mihomo.exe",
             Path(r"C:\ProgramData\mihomo-split\mihomo.exe"),
             Path(r"C:\mihomo\mihomo.exe"),
+            Path(r"C:\Program Files\Clash Verge\verge-mihomo.exe"),
         ]
     for p in extra:
         if p.is_file():
@@ -265,7 +269,8 @@ def run_doctor(config_path: Path = DEFAULT_CONFIG) -> dict:
 
     ts_installed, ts_path = _find_tailscale_bin()
     ts_state = (verify_rep or {}).get("tailscale") or {}
-    ts_ready = bool(ts_installed and ts_state.get("exit_active") is not True)
+    ts_required = bool(((cfg or {}).get("tailscale") or {}).get("enabled", True))
+    ts_ready = bool(ts_installed and ts_state.get("exit_active") is not True) if ts_required else (ts_state.get("exit_active") is not True)
 
     mh_bin = _find_mihomo_bin()
     mh_state = (verify_rep or {}).get("mihomo") or {}
@@ -299,11 +304,11 @@ def run_doctor(config_path: Path = DEFAULT_CONFIG) -> dict:
             "name": "Tailscale 内网直连",
             "installed": ts_installed,
             "ready": ts_ready,
-            "status": "ready" if ts_ready else ("warn" if ts_installed else "missing"),
+            "status": "ready" if ts_ready else ("warn" if ts_installed else ("optional" if not ts_required else "missing")),
             "detail": (
                 f"已安装 · {ts_state.get('source', 'detected')} · exit={'ON!' if ts_state.get('exit_active') else 'off'}"
                 if ts_installed
-                else "未安装（用于多机外网直连，建议安装且不开 Exit Node）"
+                else ("可选（当前单机模式未开启多机直连）" if not ts_required else "未安装（用于多机外网直连，建议安装且不开 Exit Node）")
             ),
             "install_plan": get_install_plan("tailscale", os_norm),
         },

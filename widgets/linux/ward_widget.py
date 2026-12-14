@@ -1051,7 +1051,7 @@ class LinuxWardWindow(Gtk.Window):
                 ("展开 / 收起巡线台", toggle_tray),
                 ("立即刷新状态", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh())),
                 ("切换 暖纸 / 暖炭 主题", self._toggle_theme),
-                ("环境与一键安装", lambda *_: (self.show_all(), self.open_setup_tab())),
+                ("对话配置向导", lambda *_: (self.show_all(), self.open_setup_tab())),
                 ("退出 WardWidget", lambda *_: Gtk.main_quit()),
             ):
                 item = Gtk.MenuItem(label=label)
@@ -1068,7 +1068,7 @@ class LinuxWardWindow(Gtk.Window):
         items = [
             ("展开 / 切回萌宠模式", lambda *_: self.toggle_mode()),
             ("切换 暖纸 / 暖炭 主题", self._toggle_theme),
-            ("环境与一键安装", lambda *_: self.open_setup_tab()),
+            ("对话配置向导", lambda *_: self.open_setup_tab()),
             ("立即刷新状态", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh())),
             ("切换置顶" + (" ✓" if self.is_pinned else ""), lambda *_: self.toggle_pin()),
             ("退出 WardWidget", lambda *_: Gtk.main_quit()),

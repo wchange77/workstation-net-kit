@@ -152,6 +152,17 @@ window.fetch=async (path,opts={})=>{
   if(path==='/api/doctor') return respond({summary:{ready:2,total:2,all_ready:true},items:[
     {name:'mihomo',status:'ready',ready:true,detail:'Service available'},
     {name:'ProxyBridge',status:'ready',ready:true,detail:'Windows'}]});
+  if(path==='/api/agent/inspect') return respond({
+    ok:true,platform:'windows',arch:'amd64',macos_major:0,configured:scene!=='setup',config_corrupted:false,
+    can_apply_os_proxy:true,can_auto_install_mihomo:true,has_brew:false,has_winget:true,
+    mihomo:{installed:true,listening:scene!=='blocked'&&scene!=='setup',controller_ok:scene!=='blocked'&&scene!=='setup',port:7897},
+    vps:{ready:scene!=='setup',status:scene==='setup'?'missing':'configured',node_count:scene==='setup'?0:2},
+    tailscale:{installed:true,enabled:true,ready:true},
+    per_app_router:{kind:'proxybridge',configured:'proxybridge',installed:true,ready:scene!=='warning'},
+    remote_desktop:{detected:[],current:'sunlogin'},expected_country:'US',import_candidates:[],
+    fuse:{status:scene==='armed'?'armed':scene==='failed'?'rollback_failed':'idle',remaining_sec:scene==='armed'?42:0},
+    verify:{ok:scene!=='blocked'&&scene!=='setup',blocking_codes:scene==='blocked'?['proxy-down']:[],warning_codes:scene==='warning'?['per-app-router-inactive']:[]}
+  });
   if(path.startsWith('/api/preview?')) return respond({ok:true,filename:'example',source:'demo',content:'# Offline preview'});
   if(!path.startsWith('/api/status?'))throw Error('Unsupported operation');
   if(path.endsWith('=1')) window.dispatchEvent(new Event('preview-live'));
@@ -194,6 +205,7 @@ def build(studio=True, checks=""):
     html = html.replace('<link rel="stylesheet" href="/ward-motion.css" />', f'<style>{read("ward-motion.css")}</style>')
     html = html.replace('<link rel="stylesheet" href="/ward-fleet.css" />', f'<style>{read("ward-fleet.css")}</style>')
     html = html.replace('<link rel="stylesheet" href="/ward-inside.css" />', f'<style>{read("ward-inside.css")}</style>')
+    html = html.replace('<link rel="stylesheet" href="/ward-agent.css" />', f'<style>{read("ward-agent.css")}</style>')
     html = html.replace('url("/coast.webp")', 'none')
     # A minimal installation can have the web UI but no desktop art bundle.
     try:
@@ -208,7 +220,7 @@ def build(studio=True, checks=""):
     html = html.replace('src="/rowan-pin.webp"', f'src="data:image/webp;base64,{pin}"')
     html = html.replace("<body>", "<body>" + (STUDIO if studio else '<div id="scenario" hidden></div>'))
     for name in ("ward-state.js", "ward-text.js", "ward-evidence.js", "ward-clips.js", "ward-motion.js", "ward-controls.js",
-                 "ward-mesh.js", "ward-paint.js", "ward-scene.js", "ward-fleet.js", "ward-pilot.js"):
+                 "ward-mesh.js", "ward-paint.js", "ward-scene.js", "ward-fleet.js", "ward-agent.js", "ward-pilot.js"):
         html = html.replace(f'<script src="/{name}"></script>', f'<script>{read(name)}</script>')
     devices = (ROOT / "tests/fleet-rehearsal.js").read_text(encoding="utf-8")
     pilot = b64encode((UI / "rowan.k2d").read_bytes()).decode()

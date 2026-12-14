@@ -1,0 +1,518 @@
+/* WNK v0.7.0 · Cindy Conversational Setup Agent (100% local, Paper & Charcoal craft).
+ * Follows Cindy Chat Stream, .work-step scanlight timeline, Permission Card, and Composer rules. */
+.agent-shell {
+  margin-bottom: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.agent-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.agent-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 28%, rgba(234, 107, 23, 0.24), var(--well-solid));
+  border: 1px solid var(--line-strong);
+  color: var(--ink-strong);
+}
+
+.agent-avatar svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.7;
+}
+
+.agent-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-strong);
+  letter-spacing: -0.01em;
+}
+
+.agent-badge {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--secondary);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.agent-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.agent-head-btn {
+  min-height: 24px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  color: var(--secondary);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.agent-head-btn:hover:not(:disabled) {
+  color: var(--ink-strong);
+  background: var(--tint);
+}
+
+/* Cindy .work-step vertical progress rail */
+.agent-rail {
+  padding: 8px 12px 7px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised-soft);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.agent-step {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+  min-width: 0;
+}
+
+.agent-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1.3px solid var(--dim);
+  background: transparent;
+  flex: none;
+  transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+}
+
+.agent-step[data-state="done"] {
+  color: var(--secondary);
+}
+
+.agent-step[data-state="done"] .agent-step-dot {
+  background: var(--pass-dot);
+  border-color: var(--pass-dot);
+}
+
+.agent-step[data-state="active"] {
+  color: var(--ink-strong);
+}
+
+.agent-step[data-state="active"] .agent-step-dot {
+  background: var(--warn-dot);
+  border-color: var(--warn-dot);
+}
+
+.agent-step[data-state="error"] {
+  color: var(--danger);
+}
+
+.agent-step[data-state="error"] .agent-step-dot {
+  border-radius: 1.5px;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.agent-step[data-state="active"] .agent-step-label {
+  background: linear-gradient(105deg, var(--ink-strong) 0%, var(--ink-strong) 34%, var(--warn-dot) 50%, var(--ink-strong) 66%, var(--ink-strong) 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: agent-scanlight 2.4s linear infinite;
+}
+
+@keyframes agent-scanlight {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+
+/* Chat Stream: borderless assistant prose on --paper + ivory/charcoal user bubbles */
+.agent-stream {
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 318px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
+
+:root[data-panel="inside"] .agent-stream {
+  max-height: 244px;
+  padding: 10px 10px 8px;
+}
+
+.agent-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  animation: agent-fade-in 180ms var(--ease-out);
+}
+
+@keyframes agent-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.agent-msg.is-bot {
+  align-items: flex-start;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.58;
+}
+
+.agent-msg.is-bot p {
+  margin: 0;
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.agent-msg.is-bot .agent-meta-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 2px;
+}
+
+.agent-meta-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  color: var(--secondary);
+}
+
+.agent-meta-tag[data-tone="ok"] { color: var(--pass); }
+.agent-meta-tag[data-tone="warn"] { color: var(--warn); }
+
+.agent-msg.is-user {
+  align-items: flex-end;
+}
+
+.agent-bubble {
+  max-width: 88%;
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--ink-strong);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+/* Cindy Quick-Reply Pills */
+.agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  max-width: 100%;
+}
+
+.agent-chip {
+  min-height: 28px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+  max-width: 100%;
+}
+
+.agent-chip:hover:not(:disabled) {
+  background: var(--tint-hover);
+  border-color: var(--key);
+  color: var(--ink-strong);
+}
+
+.agent-chip.is-primary {
+  background: var(--key);
+  border-color: transparent;
+  color: var(--on-key);
+}
+
+.agent-chip.is-primary:hover:not(:disabled) {
+  background: var(--key-end);
+  color: var(--on-key);
+}
+
+/* Cindy Permission / Plan / Fuse Card */
+.agent-card {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.agent-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-strong);
+}
+
+.agent-card-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(234, 107, 23, 0.16);
+  color: var(--warn-dot);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.agent-card[data-tone="ok"] .agent-card-dot {
+  background: rgba(42, 174, 91, 0.16);
+  color: var(--pass);
+}
+
+.agent-card-body {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--secondary);
+  word-break: break-word;
+}
+
+.agent-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.agent-fact {
+  font-size: 11px;
+  font-family: var(--mono);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--ink);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.agent-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.agent-btn-cta {
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--key);
+  color: var(--on-key);
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.agent-btn-cta:hover:not(:disabled) {
+  background: var(--key-end);
+  color: var(--on-key);
+}
+
+.agent-btn-cta[data-tone="ok"] {
+  background: var(--pass);
+  color: #FFFFFF;
+}
+
+.agent-btn-secondary {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.agent-btn-secondary:hover:not(:disabled) {
+  background: var(--tint);
+}
+
+.agent-fuse-timer {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--warn);
+}
+
+/* Cindy Bottom Composer */
+.agent-composer-wrap {
+  padding: 0 10px 10px;
+}
+
+.agent-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  padding: 8px 8px 8px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--raised);
+  transition: border-color 150ms var(--ease-out);
+}
+
+.agent-composer:focus-within {
+  border-color: var(--secondary);
+}
+
+.agent-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-strong);
+  font: 13px/1.45 var(--sans);
+  resize: none;
+  min-height: 36px;
+  max-height: 92px;
+  padding: 0;
+  outline: none;
+  caret-color: var(--brand-blue);
+}
+
+.agent-input::placeholder {
+  color: var(--dim);
+}
+
+.agent-send {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  flex: none;
+  border-radius: 999px;
+  background: var(--key);
+  color: var(--on-key);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.agent-send:hover:not(:disabled) {
+  background: var(--key-end);
+  color: var(--on-key);
+}
+
+.agent-send svg {
+  width: 14px;
+  height: 14px;
+}
+
+.agent-send[data-busy="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  padding: 1.6px;
+  background: conic-gradient(from 0deg, #32c850, #1eb9aa, #288cff, #6446ff, #b428f0, #f032b4, #ff3264, #ff7828, #32c850);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: agent-beam-spin 3.4s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes agent-beam-spin {
+  to { transform: rotate(360deg); }
+}
+
+.agent-footnote {
+  padding: 4px 2px 0;
+  font-size: 10.5px;
+  color: var(--dim);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-step[data-state="active"] .agent-step-label,
+  .agent-send[data-busy="true"]::before,
+  .agent-msg {
+    animation: none !important;
+  }
+  .agent-step[data-state="active"] .agent-step-label {
+    background: none;
+    color: var(--ink-strong);
+  }
+}
+
+:root[data-motion="still"] .agent-step[data-state="active"] .agent-step-label,
+:root[data-motion="still"] .agent-send[data-busy="true"]::before,
+:root[data-motion="still"] .agent-msg {
+  animation: none !important;
+}
+:root[data-motion="still"] .agent-step[data-state="active"] .agent-step-label {
+  background: none;
+  color: var(--ink-strong);
+}
+
+@media (forced-colors: active) {
+  .agent-shell, .agent-card, .agent-composer, .agent-chip {
+    border: 1px solid CanvasText;
+  }
+}
