@@ -11,7 +11,6 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -46,7 +45,7 @@ class FleetHTTPTests(unittest.TestCase):
             self.addCleanup(p.stop)
         handler = UI.make_handler(str(self.config), str(self.state))
         handler.fleet_path = self.path
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server = UI.LoopbackServer(0, handler)
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": .02}, daemon=True)
         self.thread.start()
         self.addCleanup(self.stop)

@@ -36,6 +36,7 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
@@ -111,6 +112,17 @@ def _probe_existing_health(url: str, timeout: float = 1.5) -> bool:
 def profile_id(config_path, state_dir, fleet_path):
     paths = [os.path.normcase(str(Path(p).expanduser().resolve())) for p in (config_path, state_dir, fleet_path)]
     return hashlib.sha256(json.dumps(paths).encode()).hexdigest()
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    def __init__(self, port, handler):
+        super().__init__(("127.0.0.1", port), handler)
+
+    def server_bind(self):
+        # HTTPServer's reverse lookup may block for tens of seconds offline.
+        # The only permitted address already gives us the exact name to use.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
 
 class SingleInstanceLock:
@@ -697,7 +709,7 @@ def main(argv: list[str] | None = None) -> int:
         handler.fleet_path = args.fleet
         if args.embedded:
             handler.timeout = 10
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
+        server = LoopbackServer(args.port, handler)
         if args.embedded:
             server.daemon_threads = False  # Finish accepted requests before disposing the server.
     except OSError as exc:

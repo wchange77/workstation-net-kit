@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from preview_widget import build, ROOT
 from test_ui import UI
-from http.server import ThreadingHTTPServer
 from threading import Event, Thread
 
 CHECKS = r"""
@@ -185,7 +184,7 @@ class GalleryTests(unittest.TestCase):
                     patch.object(env, "run_install", return_value={"ok": False, "message": "raw-fixture"}) as install, \
                     patch.object(env, "save_local_vps_nodes", wraps=env.save_local_vps_nodes) as save, \
                     patch.object(UI, "build_status_payload", return_value={}), \
-                    ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                    UI.LoopbackServer(0, handler) as server:
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
@@ -219,7 +218,7 @@ class GalleryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "fixture.json"
             handler = UI.make_handler(str(cfg), str(Path(tmp) / "state"))
-            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            with UI.LoopbackServer(0, handler) as server:
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
@@ -284,7 +283,7 @@ class GalleryTests(unittest.TestCase):
                         return super().do_GET()
                     self._send_bytes(204, "image/png", b"")
 
-            with ThreadingHTTPServer(("127.0.0.1", 0), Clock) as server:
+            with UI.LoopbackServer(0, Clock) as server:
                 worker = Thread(target=server.serve_forever, daemon=True)
                 worker.start()
                 try:

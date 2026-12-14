@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -164,7 +163,7 @@ class SetupUIEndpointsTest(unittest.TestCase):
         self.cfg_path = Path(self.td.name) / "machine.json"
         self.state_dir = Path(self.td.name) / "state"
         handler = wnk_ui.make_handler(str(self.cfg_path), str(self.state_dir))
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server = wnk_ui.LoopbackServer(0, handler)
         self.port = self.server.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

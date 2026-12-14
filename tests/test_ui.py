@@ -32,6 +32,15 @@ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class TestWnkUI(unittest.TestCase):
+    def test_loopback_startup_does_not_wait_for_reverse_dns(self):
+        with patch("socket.getfqdn", side_effect=AssertionError("loopback startup requested reverse DNS")), \
+                patch.object(ThreadingHTTPServer, "serve_forever", autospec=True) as serve:
+            self.assertEqual(UI.main(["--port", "0", "--allow-multiple"]), 0)
+            server = serve.call_args.args[0]
+            self.assertEqual(server.server_name, "127.0.0.1")
+            self.assertGreater(server.server_port, 0)
+            self.assertEqual(server.server_address, (server.server_name, server.server_port))
+
     def test_fuse_rejects_damaged_data_and_never_echoes_diagnostics(self):
         with tempfile.TemporaryDirectory() as td:
             record = Path(td) / "fuse.json"
@@ -87,7 +96,7 @@ class TestWnkUI(unittest.TestCase):
                 self.assertNotEqual(revision(), old)
 
     def _start_server(self, cfg_path: str, state_dir: str) -> tuple[ThreadingHTTPServer, str, threading.Thread]:
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), UI.make_handler(cfg_path, state_dir))
+        srv = UI.LoopbackServer(0, UI.make_handler(cfg_path, state_dir))
         port = srv.server_address[1]
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
