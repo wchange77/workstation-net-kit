@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self' about:; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>巡线台 · 角色对照室</title>
+<style>
+:root {color-scheme:dark; --ink:#f3f6fa;--quiet:#b3c4d3;--line:#ffffff21;--mint:#a7f4df;--panel:#152531;
+  font:15px/1.5 "Segoe UI Variable","PingFang SC","Microsoft YaHei UI",sans-serif;color:var(--ink);background:#09121b}
+* {box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 19% 18%,#16374c 0,transparent 55%),
+  radial-gradient(ellipse at 90% 80%,#33263887 0,transparent 55%),#0c141e}
+h1,h2,p{margin:0}
+button,input,select{font:inherit}
+button,select,.pick{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;
+  min-height:38px;border:1px solid var(--line);border-radius:22px;font-size:14px;padding:7px 15px;color:var(--ink);
+  background:#ffffff0b;white-space:nowrap;touch-action:manipulation}
+button:disabled,input:disabled{cursor:default;opacity:.56}
+button:hover:not(:disabled),.pick:hover{background-color:#ffffff1a}
+button:focus-visible,input:focus-visible,summary:focus-visible,.pick:focus-within{outline:2px solid var(--mint);outline-offset:4px}
+button[aria-pressed=true],.accent{background:var(--mint);border-color:transparent;color:#0c302f;font-weight:650}
+button[aria-pressed=true]:hover:not(:disabled),.accent:hover:not(:disabled){background:#cdfaf0}
+svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:min(1190px,95%);margin:auto}
+header,.mark,.actions,.label,.console,.tools,.levels,.seg,.file-row{display:flex;align-items:center;gap:10px}
+header,.label,.console,.levels,.file-row{justify-content:space-between}
+header{min-height:76px;border-bottom:1px solid var(--line)}
+.mark{gap:14px}
+.mark svg{color:var(--mint);width:31px;height:31px;stroke-width:3}
+.mark b{letter-spacing:.04em;font-size:19px}
+h1{font-size:18px;font-weight:580;border-left:1px solid #ffffff47;padding-left:16px}
+h2{font-size:18px;font-weight:590}
+.small{color:var(--quiet);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(352px,1fr);gap:clamp(22px,3vw,50px);padding-block:12px 26px}
+section {min-width:0}
+.label{min-height:66px;gap:14px}
+.label .tag{display:inline-block;color:#a7c3da;letter-spacing:.12em;font-size:11px;margin-right:8px;vertical-align:middle}
+.orbit{position:relative;isolation:isolate;overflow:hidden;min-height:390px;aspect-ratio:1.31;
+  background:radial-gradient(ellipse at 68% 45%,#673d43a8,transparent 53%),
+  radial-gradient(ellipse at 35% 23%,#356596aa,transparent 56%),linear-gradient(145deg,#101f34,#09101a);
+  border-radius:24px 24px 0 0}
+.orbit::before,#original::before{content:"";position:absolute;z-index:-1;top:14%;left:50%;width:68%;aspect-ratio:1;
+  transform:translateX(-50%);border:1px solid #d8eafa28;border-radius:50%;box-shadow:0 0 0 29px #b9d7fa08,0 0 0 72px #bfd6ff06}
+.orbit::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(0deg,#101c29 0,transparent 21%),linear-gradient(135deg,#050f1d73,transparent 35%)}
+#actor,#actor canvas,#poster{position:absolute;inset:0;height:100%;width:100%;object-fit:contain}
+#actor{border:none;border-radius:0!important;touch-action:pan-y;cursor:grab;padding:0;background:none;
+  scale:none!important;translate:none!important;rotate:none!important}
+#actor:focus-visible{outline-offset:-5px}
+#actor:active{cursor:grabbing}
+#actor:disabled{opacity:1;cursor:default}
+#actor:hover{background:none}
+#actor canvas{pointer-events:none}
+#poster{pointer-events:none;object-position:center bottom}
+#original{position:absolute;inset:0;isolation:isolate;background:inherit;pointer-events:none}
+body[data-view=split] #original{clip-path:inset(0 calc(100% - var(--split,50%)) 0 0)}
+#divider{position:absolute;inset:15% 0 8%;width:100%;height:77%;margin:0;opacity:0;cursor:ew-resize;z-index:1;touch-action:pan-y}
+#seam{display:none;position:absolute;inset:0 auto 0 var(--split,50%);width:1px;background:#ebfcffda;pointer-events:none;z-index:1}
+body[data-view=split] #seam{display:block}
+#seam::before{content:"↔";position:absolute;top:55%;left:0;translate:-50% -50%;width:38px;height:38px;border-radius:50%;
+  background:#e6fffa;color:#142532;display:grid;place-items:center;font:600 22px/1 system-ui;box-shadow:0 2px 8px #030a14a8}
+#divider:focus-visible+#seam::before{outline:3px solid #183547;outline-offset:-6px}
+.meta,.source-switch,.tip{position:absolute;z-index:2}
+.meta{left:23px;top:21px;max-width:48%;text-shadow:0 1px 9px #09121c96;pointer-events:none}
+#name{font:italic 500 clamp(24px,3.2vw,45px)/1.15 Georgia,serif;letter-spacing:.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#facts{font-size:12px;letter-spacing:.025em;color:#d3e2f1;padding-top:7px}
+.seg{border-radius:24px;padding:3px;gap:3px;background:#0a1624bd;box-shadow:inset 0 0 0 1px var(--line)}
+.seg button{background:transparent;border:0;min-height:33px;padding:5px 14px;color:var(--quiet);font-size:13px}
+.seg [aria-pressed=true]{background:#e9f1fb;color:#152131}
+.source-switch{top:20px;right:20px}
+#parts{position:absolute;inset:105px 16px 47px;z-index:3;display:flex;flex-direction:column;gap:10px}
+#layer-filters{display:flex;gap:5px;flex-wrap:wrap;flex:none;padding:4px}
+#layer-filters button{font-size:13px;padding:5px 13px;min-height:34px}
+#layer-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(99px,1fr));grid-auto-rows:max-content;
+  min-height:0;flex:1;gap:9px;align-content:start;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px}
+#layer-list button{background:#e7f3ff0b;border-radius:12px;padding:6px;display:grid;gap:4px;min-width:0;min-height:max-content;
+  grid-template-columns:minmax(0,1fr);font-size:12px;color:var(--ink)}
+#layer-list button:hover{background:#c9eaff23;border-color:#b4ebde}
+#layer-list span{overflow:hidden;text-overflow:ellipsis}
+#layer-list img,dialog img{width:100%;object-fit:contain;border-radius:8px;
+  background:repeating-conic-gradient(#8996a6 0 25%,#738295 0 50%) 0 / 16px 16px}
+#layer-list img{height:78px}
+dialog{width:min(570px,92vw);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:22px;padding:20px}
+dialog::backdrop{background:#091018af}
+dialog img{height:clamp(120px,52dvh,540px);margin-block:14px}
+dialog .label{min-height:32px}
+dialog h2{overflow-wrap:anywhere}
+body[data-view=parts] .orbit::before{display:none}
+.tip{inset:auto 21px 13px;display:flex;justify-content:space-between;align-items:center;gap:12px;
+  font-size:13px;color:#e1e8f0;pointer-events:none}
+#status{color:var(--mint)}
+#fallback{position:absolute;inset:42% 12% auto;z-index:2;text-align:center;color:var(--ink);font-size:17px}
+#frame-wrap,.panel{box-shadow:0 0 0 1px var(--line),0 22px 52px #0003;border-radius:24px;overflow:hidden}
+.panel{background:linear-gradient(135deg,#1c3242,#11222e)}
+.control-surface{padding:16px 20px 18px}
+.console{gap:8px;flex-wrap:wrap}
+.tools{gap:7px;flex-wrap:wrap}
+.tools button{min-height:37px;font-size:14px;padding:6px 15px;color:#e5f3fa}
+.tools button[aria-pressed=true]{color:#0d222d}
+.levels{gap:22px;margin-top:16px;padding-top:13px;border-top:1px solid var(--line)}
+.levels label{display:flex;align-items:center;gap:8px;min-width:0;flex:1;color:var(--quiet);font-size:13px;white-space:nowrap}
+.levels input{width:100%;min-width:28px;accent-color:#9eeddb;cursor:ew-resize}
+output {color:var(--ink);font-variant-numeric:tabular-nums;min-width:34px;text-align:right;flex:none}
+#percent{min-width:40px}
+.text{padding:5px 3px;border:none;background:none;color:var(--quiet);font-size:13px}
+.text:hover:not(:disabled){background:none;color:white}
+#notice{margin:12px 0 0;font-size:13px;color:#ffd1a4;overflow-wrap:anywhere}
+.file-row{flex-wrap:wrap;margin-top:14px;gap:8px}
+.pick{position:relative;overflow:hidden}
+.pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#choices{gap:2px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+#choices button{padding:5px 4px;gap:7px}
+#choices b{font:italic bold 17px/1.15 Georgia,serif}
+#sample{width:100%;height:650px;display:block;border:0;background:#172c38}
+#frame-wrap{max-width:473px;margin:auto}
+details{border-top:1px solid var(--line);margin-top:18px}
+summary{cursor:pointer;color:#d6e8f1;padding:15px 0;list-style:none;display:flex;justify-content:space-between;align-items:center}
+summary::after{content:"＋";font-size:18px}
+details[open] summary::after{content:"−"}
+ol{margin:0;padding-left:24px;color:var(--quiet);font-size:14px}
+li{margin:0 0 12px 4px;padding-left:2px}
+li::marker{color:var(--mint)}
+li b{color:var(--ink);margin-right:6px;font-weight:600}
+.fine{font-size:12px;line-height:1.6;color:var(--quiet);margin-top:13px}
+footer{padding:19px 0 25px;border-top:1px solid var(--line);font-size:12px;color:var(--quiet)}
+@media (min-width:951px) and (max-height:850px){header{min-height:59px}.orbit{aspect-ratio:1.43}.label{min-height:56px}main{padding-top:3px}}
+@media (max-width:950px){.mark .small{display:none}.label h2{font-size:16px}.meta{left:15px;top:15px}
+#parts{inset:91px 10px 44px;gap:5px}#layer-filters button{padding:4px 9px;min-height:32px}
+.source-switch{top:15px;right:14px}.console{gap:9px}.tools button{padding:5px 11px}.levels{gap:14px}
+.orbit{min-height:427px}.tip{inset:auto 14px 12px;flex-wrap:wrap;gap:3px}.levels label{gap:4px}}
+@media (max-width:810px){.wrap{max-width:580px;width:92%}main{display:block}.label{min-height:60px}
+.orbit{min-height:400px;aspect-ratio:1.15}.mark b{display:none}h1{border:none;padding-left:0}.mark{gap:7px}
+.actions{gap:7px}.actions button{padding:6px 11px;font-size:13px}#current{margin-top:17px}#frame-wrap{max-width:474px}
+.control-surface{padding:14px}.levels{flex-wrap:wrap}.levels label{min-width:128px}.tip span:last-child{display:none}}
+@media (max-width:485px){header{min-height:61px}.mark svg{width:23px}.actions button{padding:6px 9px;gap:4px}
+  #parts{inset:78px 8px 39px}#layer-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  #layer-list img{height:55px}#layer-filters button{min-height:30px;padding:4px 8px;font-size:12px}
+h1{font-size:16px}#facts{font-size:11px}.source-switch button{padding-inline:10px}.label .tag{display:none}
+.orbit{aspect-ratio:.91;min-height:350px}.actions svg{display:none}.tools{gap:5px}.tools button{min-height:34px;padding:5px 11px}
+#pose-hint{display:none}.meta{max-width:50%}.file-row .small{font-size:12px}.label .small{font-size:12px}}
+@media (max-width:362px){.mark svg{display:none}.source-switch button{font-size:12px;padding-inline:7px}.actions button{padding-inline:7px}
+  .meta{max-width:34%}.source-switch{right:9px}
+.label .small{display:none}#choices button{gap:3px}.tools button{font-size:13px;padding:5px 9px}.orbit{min-height:336px}.control-surface{padding-inline:11px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(forced-colors:active){button[aria-pressed=true]{outline:2px solid Highlight}.panel{border:1px solid ButtonText}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="mark">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 7 9 26 16 15 23 26 29 7M11 5 16 10 21 5" stroke="#a7f4df"/></svg>
+    <b>WNK</b><h1>角色对照室</h1><span class="small">本机离线体验</span>
+  </div>
+  <div class="actions">
+    <button id="greet" class="accent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 4 12C-2 5 7 1 12 7c5-6 14-2 8 5Z"/></svg><span>一起打招呼</span></button>
+    <button id="pause" aria-pressed="false">暂停动效</button>
+  </div>
+</header>
+<main class="wrap">
+  <section aria-label="原分层模型">
+    <div class="label"><h2>原版角色</h2>
+      <div class="actions">
+        <button id="restore" class="text" hidden>返回原模型</button>
+        <label class="pick">选择 .k2d<input id="file" type="file" accept=".k2d" aria-label="选择本机的 K2D 文件"></label>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="orbit">
+        <button type="button" id="actor" aria-label="轻触角色打招呼，拖动调整朝向" disabled></button>
+        <div id="original" hidden><img id="poster" alt="原始立绘" hidden></div>
+        <input id="divider" type="range" min="0" max="100" value="50" hidden aria-label="原画与模型的分界位置">
+        <div id="seam" aria-hidden="true"></div>
+        <div class="meta"><h2 id="name">Live2D Forge</h2><p id="facts"></p></div>
+        <div class="seg source-switch" id="view" role="group" aria-label="显示方式">
+          <button id="photo" aria-pressed="false" disabled>原画</button>
+          <button id="layers" aria-pressed="false" disabled>分层</button>
+          <button id="rig" aria-pressed="false" disabled>模型</button>
+          <button id="compare" aria-pressed="false" disabled>叠看</button>
+        </div>
+        <div id="parts" hidden>
+          <div id="layer-filters" role="group" aria-label="按部位查看"></div>
+          <div id="layer-list" aria-label="模型纹理"></div>
+        </div>
+        <p id="fallback">选择本机制作的 .k2d 模型开始对照。</p>
+        <div class="tip"><span id="status" role="status">等待模型</span><span id="pose-hint">移动鼠标跟随视线 · 拖动转头</span></div>
+      </div>
+      <div class="control-surface">
+        <div class="console" id="pose-controls">
+          <div class="tools" role="group" aria-label="角色动作">
+            <button data-pose="smile">微笑</button><button data-pose="wink">眨眼</button>
+            <button data-pose="nod">点头</button><button data-pose="wind">风吹</button>
+          </div>
+          <button class="text" id="reset">恢复默认</button>
+        </div>
+        <div class="levels" id="levels">
+          <label>转头<input id="yaw" type="range" min="-12" max="12" step="1" value="0"><output for="yaw" id="degrees"></output></label>
+          <label>远近<input id="zoom" type="range" min="85" max="155" step="1" value="110"><output for="zoom" id="percent"></output></label>
+        </div>
+        <p id="layer-hint" class="small" hidden>选择部位筛选，点纹理放大。键盘左右键可逐张查看，Esc 返回。</p>
+        <p id="overlap-hint" class="small" hidden>左侧原画，右侧模型默认姿态。左右拖动分界线或按方向键，观察发际、眼睛和颈缘。</p>
+        <p id="notice" role="status" hidden></p>
+      </div>
+    </div>
+    <div class="file-row">
+      <span class="small" id="privacy">文件留在当前页面，不上传，不写入项目。</span>
+      <button class="text" id="retry" hidden>重试 WebGPU</button>
+    </div>
+    <details id="pipeline">
+      <summary>从原画到分层角色</summary>
+      <ol>
+        <li><b>提取轮廓</b>BiRefNet-HR 生成透明度蒙版，Forge 处理边缘。</li>
+        <li><b>双尺度拆层</b>See-Through 分别处理全图和放大后的头部，Marigold 估计深度。</li>
+        <li><b>分层合成</b>结合张口参考图组装 PSD，Forge 标定脸部、眼睛、口型和发束，生成 .k2d。</li>
+        <li><b>实时播放</b>浏览器使用分层纹理和头部投影，让角色响应指针和表情。并非可任意旋转的全身三维模型。</li>
+      </ol>
+      <p class="fine" id="diagnosis"></p>
+    </details>
+  </section>
+  <section id="current">
+    <div class="label"><h2>海岸版</h2><span class="small">仅模拟数据</span></div>
+    <div id="choices" class="seg" role="group" aria-label="海岸版外观">
+      <button data-look="0" aria-pressed="false"><b>A</b>深海</button>
+      <button data-look="1" aria-pressed="true"><b>B</b>晴空</button>
+      <button data-look="2" aria-pressed="false"><b>C</b>暖砂</button>
+      <button data-look="3" aria-pressed="false"><b>D</b>紫藤</button>
+    </div>
+    <div id="frame-wrap"><iframe id="sample" sandbox="allow-scripts" title="海岸版交互样机"></iframe></div>
+    <p class="fine">点封面角色或灯塔试试回应。小窗内的外观和操作不会改变左侧模型。</p>
+  </section>
+</main>
+<dialog id="magnifier" aria-labelledby="texture-title">
+  <div class="label"><h2 id="texture-title"></h2><button id="close-texture" autofocus>关闭</button></div>
+  <img id="texture" alt="所选图层">
+  <div class="console"><button id="prev-texture">上一层</button><span id="size" class="small"></span><button id="next-texture">下一层</button></div>
+</dialog>
+<footer class="wrap">Live2D Forge · MIT · © 2026 Peng Xiao　/　旧版播放器与海岸网格独立运行，不访问设备或真实线路。</footer>
+<script id="source" type="application/json"><!--SAMPLE--></script>
+<script id="model" type="application/octet-stream"><!--MODEL--></script>
+<script id="still" type="application/octet-stream"><!--POSTER--></script>
+<script><!--CONTROLS--></script>
+<script><!--PLAYER--></script>
+<script><!--STAGE--></script>
+</body>
+</html>

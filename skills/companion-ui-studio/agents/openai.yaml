@@ -1,0 +1,5 @@
+interface:
+  display_name: "角色与界面制作台"
+  short_description: "从原创侧脸角色、立体控件到同窗交互，完成制作、验证和交付"
+  default_prompt: "使用 $companion-ui-studio，沿着一个真实用户任务完成原创角色和同窗控件，给我第一帧、交互结果与验证依据。"
+  brand_color: "#328A7E"
