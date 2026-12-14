@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self' about:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>巡线台 · 海岸画廊｜动态版</title>
+<style>
+:root{
+  color-scheme:dark; font:14px/1.5 "Segoe UI Variable","PingFang SC","Microsoft YaHei UI",sans-serif;
+  --ink:#edf2f6; --muted:#aab6c8; --soft:#ffffff0b; --edge:#ecf4ff21; --accent:#ace9dc;
+  --ocean:#92e8d7; --sky:#abcff8; --sand:#f7ca9f; --iris:#d4bdfd;
+  color:var(--ink);background:#111520;--preview-width:420px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p{margin:0}
+body{
+  min-height:100vh;isolation:isolate;
+  background:radial-gradient(ellipse at 9% 0%,#2f51616b,transparent 49%),
+             radial-gradient(ellipse at 93% 83%,#45325c57,transparent 51%),
+             linear-gradient(155deg,#121c25 0%,#10151e 49%,#131521);
+}
+button,select,textarea{font:inherit;color:inherit}
+button,select{min-height:36px;cursor:pointer;border:0;padding:7px 13px;border-radius:13px;font-weight:550;background:var(--soft)}
+button{transition:color .17s,background-color .17s,box-shadow .17s}
+button:hover{background-color:#ffffff15;color:white}
+button:active{transform:translateY(1px)}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.5;cursor:wait}
+button.primary{background:var(--accent);color:#102824}
+.wrap{width:min(1728px,95.5%);margin-inline:auto}
+header .wrap,.brand,.tools,.row,.title,.actions,.group,label,.pair,.result,.heading,.logo,#saved{display:flex;align-items:center;gap:10px}
+header .wrap,.tools,.heading,.actions,.title,.result{justify-content:space-between}
+header .wrap{min-height:72px;border-bottom:1px solid var(--edge)}
+.brand{gap:17px}
+.logo{gap:10px;font-size:20px;letter-spacing:.04em}
+.logo svg{color:var(--accent);width:29px;flex:none}
+h1{font-size:18px;line-height:1.2;font-weight:570;border-left:1px solid #ffffff47;padding-left:17px;letter-spacing:.04em}
+.lock{font-size:12px;color:var(--muted)}
+#saved{gap:7px;color:#cdede7;border-radius:22px;box-shadow:inset 0 0 0 1px #d9fff733}
+#saved::before{content:"";width:10px;height:14px;display:block;background:currentColor;clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%)}
+.scene-actions{display:flex;align-items:center;gap:9px}
+.scene-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:20px}
+.scene-actions svg{width:16px;height:16px;flex:none}
+#greet-all{color:var(--accent);background:none}
+#greet-all:hover{background:var(--soft)}
+#gallery-motion{background:#111c28;color:#d3e0ea;box-shadow:inset 0 0 0 1px var(--edge)}
+#gallery-motion::before{content:"";width:10px;height:12px;background:linear-gradient(90deg,currentColor 30%,transparent 30% 70%,currentColor 70%)}
+#gallery-motion[aria-pressed=true]::before{background:currentColor;clip-path:polygon(6% 0,100% 50%,6% 100%)}
+:root[data-motion=still] *{animation:none!important;transition:none!important}
+@media(max-width:885px){
+ .scene-actions{gap:4px}
+ .scene-actions button{padding:6px;min-width:34px}
+ #greet-all span,#gallery-motion span{display:none}
+}
+@media(max-width:540px){#saved{font-size:0!important;gap:0!important}#saved::before{display:block!important}}
+.tools{padding:19px 0 17px;gap:12px;flex-wrap:wrap}
+.group{padding:4px;border-radius:25px;background:#080e177d;gap:3px;box-shadow:inset 0 1px 4px #080c1290,0 1px #ffffff19}
+.group button{border-radius:20px;min-height:33px;background:none;color:#c4cfdd;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;padding:6px 15px}
+.group button:hover{color:white;background:#ffffff14}
+.group [aria-pressed=true]{background:#3a4558;color:white;box-shadow:inset 0 1px #ffffff20,0 3px 5px #04071126}
+#mode [aria-pressed=true]{background:linear-gradient(145deg,#e0faf4,#96dece);color:#102e2e;font-weight:650;box-shadow:0 3px 11px #1118276b}
+#mode button::before{content:"";width:16px;height:13px;border-radius:3px;background:currentColor}
+#mode #all::before{background:repeating-linear-gradient(90deg,currentColor 0 3px,transparent 3px 4.5px)}
+#mode #pair::before{background:linear-gradient(90deg,currentColor 43%,transparent 43% 57%,currentColor 57%)}
+#mode #solo::before{background:none;border:1.5px solid currentColor;box-sizing:border-box}
+label{font-size:13px;white-space:nowrap;color:var(--muted);gap:10px}
+select{font-size:14px;padding:7px 26px 7px 14px;color:var(--ink);border-radius:22px;box-shadow:inset 0 0 0 1px var(--edge);appearance:none;
+  background:linear-gradient(45deg,transparent 47%,#cdd5dc 50% 69%,transparent 72%) right 15px center/6px 6px no-repeat,
+             linear-gradient(-45deg,transparent 47%,#cdd5dc 50% 69%,transparent 72%) right 11px center/6px 6px no-repeat,#ffffff0a}
+select option{background:#1b2632;color:var(--ink)}
+#source{gap:16px;flex-wrap:wrap}
+#scene{min-width:138px}
+.pair{justify-content:center;gap:18px;flex-wrap:wrap;margin-bottom:14px}
+#board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(13px,1.45vw,25px);align-items:start;justify-content:center}
+body[data-mode=pair] #board{grid-template-columns:repeat(2,minmax(0,var(--preview-width)));gap:28px}
+body[data-mode=solo] #board{grid-template-columns:minmax(0,var(--preview-width))}
+article{--light:var(--ocean);min-width:0;border-radius:21px;position:relative}
+article[data-id="1"]{--light:var(--sky)}
+article[data-id="2"]{--light:var(--sand)}
+article[data-id="3"]{--light:var(--iris)}
+.heading{gap:5px;min-height:64px;padding:2px 2px 13px}
+.heading>div{display:flex;gap:9px;align-items:center;min-width:0}
+.letter{font:italic 600 29px/1.35 Georgia,serif;color:var(--light);padding:0 4px}
+h2{font-size:16px;font-weight:650;letter-spacing:.02em;line-height:1.4}
+.look{font-size:12px;color:var(--muted);margin-top:1px}
+.heading .actions{gap:4px;flex:none}
+.actions button{background:none;color:var(--muted);padding:5px 7px;font-size:13px;min-height:33px;white-space:nowrap;font-weight:500}
+.actions button:hover{color:var(--ink)}
+.actions [data-pick]{border-radius:19px;color:var(--light);background:color-mix(in srgb,var(--light) 9%,transparent);padding:6px 12px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--light) 27%,transparent)}
+.actions [data-pick]:hover,.selected .actions [data-pick]{background:var(--light);color:#142232}
+.screen{width:100%;position:relative;overflow:hidden;border-radius:21px;isolation:isolate;
+  box-shadow:0 24px 44px #03081550,0 5px 14px #0a101b50,0 0 0 1px var(--edge)}
+.screen::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;box-shadow:inset 0 1px 0 #ffffff47}
+article.selected .screen{outline:2px solid var(--light);outline-offset:4px}
+iframe{border:0;display:block;position:absolute;inset:0;transform-origin:left top;background:#1a2634}
+footer{font-size:13px;letter-spacing:.02em;color:var(--muted);padding:24px 0;text-align:center}
+dialog{color:var(--ink);background:linear-gradient(130deg,#253944,#1a1e2d 80%);width:min(465px,94%);border:1px solid var(--edge);border-radius:24px;padding:23px;box-shadow:0 24px 80px #0305137a}
+dialog::backdrop{background:#0c122293;backdrop-filter:blur(8px)}
+dialog h2{font-size:19px}
+dialog p{color:var(--muted);margin-top:12px}
+#choice{font-size:20px;color:var(--accent);font-weight:600;margin-top:24px}
+#copytext{width:100%;min-height:80px;resize:none;border:1px solid var(--edge);border-radius:12px;background:#0d1724a8;padding:12px;margin-top:14px}
+#notice{min-height:24px;padding-top:6px;color:var(--accent);font-size:13px}
+.result{margin-top:18px;justify-content:flex-end;flex-wrap:wrap}
+@media(min-width:1140px) and (max-height:820px){
+  header .wrap{min-height:55px}.tools{padding:12px 0 15px}.heading{min-height:53px;padding-bottom:10px}
+}
+@media(max-width:1180px){
+  .heading>div{gap:6px}.heading .actions{gap:1px}.actions button{font-size:12px}.letter{font-size:24px}
+  .actions [data-pick]{padding-inline:10px}
+}
+@media(max-width:1139px){
+  body[data-mode=all] #board{grid-template-columns:repeat(2,minmax(0,410px));row-gap:28px}
+  .tools{justify-content:center}
+}
+@media(max-width:790px){
+  .wrap{width:94%}header .wrap{min-height:58px}.logo{font-size:16px}.logo svg{width:21px}h1{font-size:16px;padding-left:10px}.brand{gap:10px}
+  .tools{padding:12px 0;gap:10px}.group button{font-size:13px;padding:6px 10px}
+  #source{justify-content:center;gap:9px}.pair{gap:8px}.pair select{max-width:135px}
+  #saved{font-size:13px;padding:4px 8px}.heading .actions{gap:5px}
+}
+@media(max-width:650px){
+  body[data-mode=all] #board,body[data-mode=pair] #board{grid-template-columns:minmax(0,420px)}
+  #mode,#source{width:100%}#mode button{flex:1}
+  .heading{min-height:54px;padding-top:5px}.tools{position:sticky;top:0;z-index:2;background:#131e29f7;box-shadow:0 3px 9px #0a0e1c40;margin-inline:-3.2%;padding-inline:3.2%;margin-bottom:8px}
+  #source .group button{font-size:12px;padding-inline:6px}
+  #scene{min-width:0;max-width:124px;font-size:13px}
+  #source label span{display:none}
+}
+@media(max-width:374px){
+  .logo b{display:none}#source{gap:6px}.group button{padding-inline:5px}#scene{max-width:105px}
+  .pair select{max-width:105px}#mode button::before{display:none}#saved:before{display:none}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none!important}}
+#saved-tabs{display:flex;gap:8px;margin:17px 0 8px;flex-wrap:wrap}
+#saved-tabs button{flex:1;border:1px solid var(--edge)}
+#saved-tabs [aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:#a0dfcc14}
+#swap{border-radius:50%;min-width:38px;font-size:21px;padding:2px 6px}
+#swap:hover{color:var(--accent)}
+#measure{display:flex;align-items:center;gap:4px;padding:0 5px 0 12px;
+  border:1px solid var(--edge);border-radius:22px;background:#1018238c}
+#measure input{width:110px;accent-color:var(--accent);margin:0;cursor:ew-resize}
+#measure output{width:46px;color:var(--ink);font-variant-numeric:tabular-nums}
+#measure input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#reset-width{padding:0;width:30px;height:30px;min-height:30px;font-size:17px;background:transparent}
+#reset-width:hover{background:var(--soft);color:var(--accent)}
+@media(max-width:1030px){body[data-mode=pair] #measure{display:none}}
+@media(max-width:560px){#measure{display:none}}
+.scenario-stepper{display:flex;align-items:center;border-radius:23px;background:#1018238c;box-shadow:inset 0 0 0 1px var(--edge)}
+.scenario-stepper button{border-radius:50%;padding:0;width:36px;height:36px;color:#d2ebea;font:22px/1 Georgia,serif}
+#scene{min-width:126px;box-shadow:none;background-color:transparent;padding-left:9px}
+#source{gap:12px}
+#pages button{gap:0}
+.heading .letter{cursor:grab;touch-action:none;user-select:none;padding-inline:10px 4px;position:relative;min-width:34px;background:transparent}
+.heading .letter::before{content:"";position:absolute;width:6px;height:14px;left:0;top:calc(50% - 7px);
+  background:radial-gradient(currentColor 1px,transparent 1.2px) 0 0/4px 5px;opacity:.45}
+.heading .letter:not(:disabled):hover::before{opacity:1}
+.heading .letter:disabled{cursor:default;opacity:1;padding-left:0}
+.heading .letter:disabled::before{display:none}
+body.dragging,body.dragging .letter{cursor:grabbing;user-select:none}
+body.dragging .screen{pointer-events:none}
+article.moving .screen{opacity:.64}
+article.drop .screen{outline:3px solid var(--light);outline-offset:4px}
+article.drop .letter{background:var(--light);color:#10232e}
+#move-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:22px}
+#move-options button{min-height:48px}
+#move-options button:disabled{cursor:default;background:var(--accent);color:#162228;opacity:1}
+#board-feedback{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+@media(prefers-reduced-motion:no-preference){
+  .screen{transition:box-shadow .23s,opacity .18s}
+  article:hover .screen,article:focus-within .screen{
+    box-shadow:0 22px 42px #03081555,0 5px 16px #0a101b44,0 0 0 1px color-mix(in srgb,var(--light) 55%,transparent);
+  }
+  dialog[open]{animation:lift .16s ease-out}
+  @keyframes lift{from{transform:translateY(5px);opacity:.9}}
+}
+@media(max-width:650px){
+  .scenario-stepper button{width:30px;min-height:34px}
+  #scene{min-width:0;width:108px;font-size:12px;padding-left:3px;padding-right:20px}
+  #source{gap:6px}
+  .brand{display:grid;grid-template-columns:auto auto;gap:3px 9px}
+  .logo{grid-row:1/3}
+  .lock{grid-column:2;color:#b5cccf;font-size:11px;padding-left:11px}
+  h1{border:none}
+  .heading{scroll-margin-top:125px}
+}
+@media(max-width:390px){
+  #source .group button{padding-inline:6px}
+  #pages button span{display:none}
+  #source .group{gap:0}
+  #scene{width:103px}
+  .scenario-stepper button{width:27px}
+}
+#board article:has([data-editing=true]) .screen{outline:1px dashed var(--light);outline-offset:2px}
+.heading button:focus-visible{outline-offset:1px}
+@media(max-width:650px){.pair{gap:6px}.pair select{max-width:115px}.pair label{gap:4px}#second{font-size:0}#slot{display:none}}
+</style>
+</head>
+<body data-mode="all">
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 7 9 26 16 15 23 26 29 7M11 5 16 10 21 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg><b>WNK</b></div>
+      <h1>巡线台 · 海岸画廊</h1>
+      <span class="lock">离线动态版 · 模拟数据</span>
+    </div>
+    <div class="scene-actions">
+      <button id="greet-all" type="button" title="让当前角色与灯塔回应" aria-label="一起打招呼">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+          <path d="M12 20 4 12C-2 5 7 1 12 7c5-6 14-2 8 5Z"/>
+        </svg><span>一起打招呼</span>
+      </button>
+      <button type="button" id="gallery-motion" aria-pressed="false"><span>暂停动效</span></button>
+      <button id="saved" type="button" title="我的搭配">我的搭配</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="tools">
+    <div class="group" id="mode" role="group" aria-label="比选方式">
+      <button id="all" aria-pressed="true">全部同屏</button>
+      <button id="pair" aria-pressed="false">两款对比</button>
+      <button id="solo" aria-pressed="false">单款体验</button>
+    </div>
+    <div class="row" id="source">
+      <div class="scenario-stepper" role="group" aria-label="切换模拟场景">
+        <button id="scene-prev" aria-label="上个场景" title="上个场景">‹</button>
+        <select id="scene" aria-label="同步模拟场景">
+          <option value="local">本机通过</option><option value="live">出口已验证</option>
+          <option value="exit-failed">出口验证失败</option>
+          <option value="warning">非阻断提醒</option><option value="blocked">本机中断</option>
+          <option value="setup">首次配置</option><option value="stale">数据已过期</option>
+          <option value="armed">等待确认</option><option value="armed-blocked">待确认有阻断</option>
+          <option value="restored">已恢复</option><option value="failed">回滚失败</option>
+          <option value="damaged">记录异常</option>
+          <option value="error">检查服务异常</option>
+        </select>
+        <button id="scene-next" aria-label="下个场景" title="下个场景">›</button>
+      </div>
+      <div class="group" role="group" id="pages" aria-label="同步页面">
+        <button id="overview" aria-pressed="true">总览</button>
+        <button id="inspect" aria-label="检查依据" aria-pressed="false">检查<span>依据</span></button>
+        <button id="setup" aria-label="配置向导" aria-pressed="false">配置<span>向导</span></button>
+        <button id="fleet" aria-pressed="false">设备</button>
+      </div>
+    </div>
+  </div>
+  <div id="pickers" class="pair" hidden>
+    <label><span id="slot">左侧</span><select id="left"></select></label>
+    <button id="swap" title="交换两款位置" aria-label="交换两款位置">⇄</button>
+    <label id="second">右侧<select id="right"></select></label>
+    <div id="measure">
+      <label>小窗宽度<input id="preview-width" type="range" min="320" max="474" step="2" value="420" />
+        <output id="measured" for="preview-width">420 px</output>
+      </label>
+      <button id="reset-width" aria-label="恢复 420 像素宽度" title="恢复 420 像素">↺</button>
+    </div>
+    <button id="back">返回画廊</button>
+  </div>
+  <div id="board"></div>
+  <footer>轻触角色打招呼，左右拖动让它转头。拖动字母排序，点「外观」试搭并分别保存。</footer>
+  <div id="board-feedback" role="status" aria-live="polite"></div>
+</main>
+<dialog id="positions" aria-labelledby="move-title">
+  <div class="title"><h2 id="move-title">调整顺序</h2><button id="cancel-move" autofocus>取消</button></div>
+  <div id="move-options"></div>
+</dialog>
+<dialog id="decision" aria-labelledby="decisionTitle">
+  <div class="title"><h2 id="decisionTitle">确认你的选择</h2><button id="close">关闭</button></div>
+  <div id="saved-tabs" role="group" aria-label="已保存搭配" hidden></div>
+  <p id="choice"></p>
+  <p id="scope"></p>
+  <textarea id="copytext" aria-label="可复制的选择结果" readonly hidden></textarea>
+  <div id="notice" role="status"></div>
+  <div class="result">
+    <button id="review" hidden>再看这款</button>
+    <button id="save" class="primary">保存选择</button>
+    <button id="copy" class="primary" hidden>复制选择</button>
+  </div>
+</dialog>
+<template id="card">
+  <article>
+    <div class="heading">
+      <div><button class="letter" aria-haspopup="dialog" type="button"></button><div><h2></h2><div class="look"></div></div></div>
+      <div class="actions"><button data-enlarge>放大 ↗</button><button data-pick disabled>选这套</button></div>
+    </div>
+    <div class="screen"></div>
+  </article>
+</template>
+<script id="widget-source" type="application/json"><!--WIDGET--></script>
+<!--CONTROL-MOTION-->
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const template=JSON.parse($('widget-source').textContent);
+const defaults=[
+  ['深海巡线','route','ocean','cat'],
+  ['晴空仪表','grid','atelier','operator'],
+  ['暖砂清单','ledger','paper','none'],
+  ['紫藤专注','focus','iris','cat']
+];
+const layouts={route:'巡线图',grid:'仪表盘',ledger:'清单',focus:'专注'};
+const themes={ocean:'深海',atelier:'晴空',paper:'暖砂',iris:'紫藤',night:'墨夜'};
+const avatars={cat:'岬灯猫',operator:'巡线员',none:'无角色'};
+const names=[layouts,themes,avatars];
+const validLook=look=>Array.isArray(look) && look.length===3 && look.every((k,i)=>typeof k==='string' && Object.hasOwn(names[i],k));
+const label=id=>'ABCD'[id]+' · '+defaults[id][0];
+const defaultLook=id=>defaults[id].slice(1,4);
+const choices=defaults.map((_,i)=>defaultLook(i));
+const langs=defaults.map(()=>'zh');
+const still=defaults.map(()=>false);
+const editing=new Map();
+const order=[0,1,2,3];
+const orderKey='wnk-card-order';
+const key='wnk-choice-v2';
+const legacyKey='wnk-choice-v1';
+const describe=look=>look.map((code,i)=>names[i][code]).join(' / ');
+let savedLooks={}, savedMotion={}, lastSavedId=null, draft=null, generation=0, left=0, right=1;
+let page='overview', deadline=0;
+const frames=new Map();
+let returnPair = null;
+const motionButton=$('gallery-motion');
+const galleryRoot=document.documentElement;
+try{
+  if(localStorage.getItem("wnk-gallery-motion")==="still")galleryRoot.dataset.motion="still";
+}catch{ /* Page-only controls also work on file URLs without storage. */ }
+function syncMotion(){
+  const still=WardMotion.limited() || galleryRoot.dataset.motion==="still";
+  motionButton.disabled=WardMotion.limited();
+  const label=motionButton.disabled?'已跟随系统减少动效':still?'恢复动效':'暂停动效';
+  motionButton.title=motionButton.firstElementChild.textContent=label;
+  motionButton.setAttribute("aria-label",label);
+  motionButton.setAttribute("aria-pressed",String(still));
+  $('greet-all').disabled=still;
+  for(const frame of frames.values())frame.contentWindow.postMessage({generation,paused:still},'*');
+}
+motionButton.onclick=()=>{
+  const next=galleryRoot.dataset.motion==="still"?"auto":"still";
+  galleryRoot.dataset.motion=next;
+  try{localStorage.setItem("wnk-gallery-motion",next);}catch{ /* session only */ }
+};
+WardMotion.watch(syncMotion);
+$('greet-all').onclick=()=>{
+  if(page!=='overview' && page!=='fleet')changePage('overview');
+  for(const frame of frames.values())frame.contentWindow.postMessage({generation,greet:true},'*');
+};
+function readSaved(){
+  try {
+    const ids=JSON.parse(localStorage.getItem(orderKey));
+    if(Array.isArray(ids) && ids.length===4 && order.every(id=>ids.includes(id))) order.splice(0,4,...ids);
+  } catch { /* Sorting is still available when storage is disabled. */ }
+  try {
+    const data=JSON.parse(localStorage.getItem(key)||'null');
+    if (data?.version===2 && data.looks) {
+      for (const [id,look] of Object.entries(data.looks)) {
+        if (/^[0-3]$/.test(id) && validLook(look)) {
+          savedLooks[id]=look;
+          savedMotion[id]=still[id]=data.still?.[id]===true;
+        }
+      }
+      if (Number.isInteger(data.last) && Object.hasOwn(savedLooks,data.last)) lastSavedId=data.last;
+    } else {
+      const old=JSON.parse(localStorage.getItem(legacyKey)||'null');
+      if(Number.isInteger(old?.id) && defaults[old.id] && validLook(old.look)) savedLooks[old.id]=old.look;
+    }
+  } catch { /* A sandbox or corrupt preference must not stop the gallery. */ }
+  for(const [id,look] of Object.entries(savedLooks)) choices[id]=look.slice();
+  if (lastSavedId===null) lastSavedId=Object.keys(savedLooks).map(Number)[0] ?? null;
+}
+readSaved();
+function describeCard(id){
+  const look=choices[id], frame=frames.get(id); if(!frame)return;
+  const card=frame.closest('article'),original=look.join()===defaultLook(id).join();
+  const selected=savedLooks[id]?.join()===look.join() && !!savedMotion[id]===still[id];
+  card.classList.toggle('selected',selected);
+  card.querySelector('h2').textContent=original?defaults[id][0]:'自选 · '+layouts[look[0]];
+  card.querySelector('.look').textContent=themes[look[1]]+' / '+avatars[look[2]];
+  const pick=card.querySelector('[data-pick]');
+  const customizing=frame.dataset.editing==='true';
+  pick.textContent=customizing?'微调中':selected?'✓ 已保存':'保存这款';
+  pick.disabled=customizing || !frame.dataset.verdict;
+  card.querySelector('[data-enlarge]').disabled=customizing && document.body.dataset.mode==='solo';
+  pick.setAttribute('aria-label',pick.textContent+' '+label(id));
+  card.querySelector('[data-pick]').setAttribute('aria-pressed',String(selected));
+}
+function markSaved(){
+  const count=Object.keys(savedLooks).length;
+  $('saved').textContent=count ? '我的搭配 · '+count+'/4':'我的搭配';
+  for(const id of frames.keys())describeCard(id);
+}
+function persistSaved(){
+  try{localStorage.setItem(key,JSON.stringify({version:2,looks:savedLooks,still:savedMotion,last:lastSavedId}));return true;}catch{return false;}
+}
+
+// The card ID and saved appearance never depend on where it is displayed.
+const cards=()=>[...$('board').children];
+function moveCard(id,to) {
+  const rows=cards(),card=frames.get(id)?.closest('article'),from=rows.indexOf(card);
+  if(from<0 || to===from || !rows[to])return;
+  if(document.body.dataset.mode==='pair'){
+    [left,right]=[right,left];
+    $('left').value=left;
+    $('right').value=right;
+  } else {
+    order.splice(from,1);
+    order.splice(to,0,id);
+    try { localStorage.setItem(orderKey,JSON.stringify(order)); } catch { /* Keep session order. */ }
+  }
+  const board=$('board');
+  if(board.moveBefore)board.moveBefore(card,to>from?rows[to].nextSibling:rows[to]);
+  else showBoard(); // Older browsers reload frames from the latest committed and draft choices.
+  const button=frames.get(id).closest('article').querySelector('.letter');
+  button.focus({preventScroll:true});
+  const rect=button.getBoundingClientRect();
+  if(rect.bottom>innerHeight || rect.top<0)button.scrollIntoView({block:'center'});
+  $('board-feedback').textContent=label(id)+' 已移至第 '+(to+1)+' 位';
+}
+function pickPosition(id) {
+  const modal=$('positions');
+  $('move-title').textContent=label(id)+' · 调整位置';
+  $('move-options').replaceChildren(...cards().map((row,index)=>{
+    const button=document.createElement('button');
+    button.disabled=Number(row.dataset.id)===id;
+    button.textContent='第 '+(index+1)+' 位 · '+row.querySelector('.letter').textContent;
+    button.onclick=()=>{modal.close();moveCard(id,index);};
+    return button;
+  }));
+  modal.showModal();
+}
+$('cancel-move').onclick=()=>$('positions').close();
+let drag=null;
+function finishDrag(commit) {
+  if(!drag)return;
+  const {id,target,grip,pointer}=drag;
+  drag=null;
+  if(grip.hasPointerCapture(pointer))grip.releasePointerCapture(pointer);
+  document.body.classList.remove('dragging');
+  for(const row of cards())row.classList.remove('moving','drop');
+  if(commit && target>=0)moveCard(id,target);
+}
+window.addEventListener('blur',()=>finishDrag(false));
+document.addEventListener('keydown',event=>{if(event.key==='Escape')finishDrag(false);});
+function installGrip(card,id,mode) {
+  const grip=card.querySelector('.letter');
+  grip.textContent='ABCD'[id];
+  grip.disabled=mode==='solo';
+  grip.setAttribute('aria-label',label(id)+'，调整位置');
+  if(grip.disabled)return;
+  grip.title='拖动排序，点按选位置，也可用方向键';
+  grip.onkeydown=event=>{
+    if(event.altKey || event.ctrlKey || event.metaKey)return;
+    const rows=cards(),i=rows.indexOf(card);
+    const slots={ArrowLeft:i-1,ArrowUp:i-1,ArrowRight:i+1,ArrowDown:i+1,Home:0,End:rows.length-1};
+    if(Object.hasOwn(slots,event.key)){event.preventDefault();moveCard(id,slots[event.key]);}
+  };
+  let moved=false;
+  grip.onpointerdown=event=>{
+    if(drag || event.button!==0 || !event.isPrimary)return;
+    moved=false;
+    grip.setPointerCapture(event.pointerId);
+    drag={id,grip,pointer:event.pointerId,x:event.clientX,y:event.clientY,target:-1};
+  };
+  grip.onpointermove=event=>{
+    if(!drag || drag.pointer!==event.pointerId || drag.grip!==grip)return;
+    const x=event.clientX,y=event.clientY;
+    if(!moved && Math.hypot(x-drag.x,y-drag.y)<6)return;
+    moved=true;
+    card.classList.add('moving');
+    document.body.classList.add('dragging');
+    drag.target=-1;
+    cards().forEach((row,i)=>{
+      const r=row.getBoundingClientRect();
+      const hit=row!==card && x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;
+      row.classList.toggle('drop',hit);
+      if(hit)drag.target=i;
+    });
+  };
+  grip.onpointerup=event=>{
+    if(drag?.pointer!==event.pointerId)return;
+    grip.onpointermove(event);
+    finishDrag(true);
+  };
+  grip.onpointercancel=grip.onlostpointercapture=event=>{
+    if(drag?.pointer===event.pointerId)finishDrag(false);
+  };
+  grip.onclick=event=>{if(!moved || !event.detail)pickPosition(id);};
+}
+
+function resize(frame){
+  const box=frame.parentElement;
+  const base=Math.max(320,box.clientWidth);
+  const height=Number(frame.dataset.height)||684;
+  const factor=Math.min(1,box.clientWidth/base);
+  frame.style.width=base+'px';
+  frame.style.height=height+'px';
+  frame.style.transform='scale('+factor+')';
+  frame.style.left=Math.max(0,(box.clientWidth-base)/2)+'px';
+  box.style.height=Math.ceil(height*factor)+'px';
+}
+const resizeCards=new ResizeObserver(entries=>{
+  for(const entry of entries) if(entry.target.isConnected) resize(entry.target.firstElementChild);
+});
+function showBoard(){
+  finishDrag(false);
+  generation++;
+  resizeCards.disconnect();
+  frames.clear();
+  $('board').replaceChildren();
+  const mode=document.body.dataset.mode;
+  $('pickers').hidden=mode==='all';
+  $('second').hidden=$('swap').hidden=mode==='solo';
+  $('back').textContent=mode==='solo' && returnPair ? '返回对比' : '返回画廊';
+  $('slot').textContent=mode==='solo'?'正在体验':'左侧';
+  $('left').value=String(left);
+  $('right').value=String(right);
+  for(const btn of $('mode').children)btn.setAttribute('aria-pressed',String(btn.id===mode));
+  const visible=mode==='all'?order:mode==='pair'?[left,right]:[left];
+  for(const id of visible) {
+    const card=$('card').content.firstElementChild.cloneNode(true);
+    card.dataset.id=String(id);
+    installGrip(card,id,mode);
+    const frame=document.createElement('iframe');
+    frame.setAttribute('sandbox','allow-scripts');
+    frame.title=label(id)+' · 模拟小窗';
+    frame.dataset.id=String(id);
+    frames.set(id,frame);
+    const config={look:choices[id],lang:langs[id],still:still[id],draft:editing.get(id),
+      paused:motionButton.getAttribute("aria-pressed")==="true",scene:$('scene').value,deadline,page,generation};
+    frame.srcdoc=template.replace('/*TRIAL*/',JSON.stringify(config));
+    const screen=card.querySelector('.screen');
+    screen.appendChild(frame);
+    const enlarge=card.querySelector('[data-enlarge]');
+    enlarge.textContent=mode==='solo'?'还原这款':'放大 ↗';
+    enlarge.setAttribute('aria-label',enlarge.textContent+' '+label(id));
+    enlarge.onclick=()=>{
+      if (mode==='solo') { choices[id]=defaultLook(id); langs[id]='zh'; still[id]=false; showBoard(); }
+      else { enterSolo(id); }
+    };
+    const pick=card.querySelector('[data-pick]');
+    pick.setAttribute('aria-label','选择 '+label(id));
+    pick.onclick=()=>openDecision({id,look:choices[id].slice(),still:still[id]},card.classList.contains('selected'));
+    $('board').appendChild(card);
+    describeCard(id);
+    resize(frame);
+    resizeCards.observe(screen);
+  }
+}
+function enterSolo(id){
+  returnPair=document.body.dataset.mode==='pair' ? [left,right] : null;
+  left=id;
+  if (right===left) right=(id+1)%4;
+  changeMode('solo');
+  $('left').focus();
+}
+function changeMode(mode){
+  document.body.dataset.mode=mode;
+  showBoard();
+  window.scrollTo(0,0);
+}
+function changePage(next){
+  if(!['overview','inspect','setup','fleet'].includes(next))return;
+  page=next;
+  for(const btn of $('pages').children)btn.setAttribute('aria-pressed',String(btn.id===page));
+  for(const frame of frames.values()) frame.contentWindow.postMessage({generation,page},'*');
+}
+function changeScene(scene){
+  $('scene').value=scene;
+  deadline=scene.startsWith('armed')?Math.floor(Date.now()/1000)+42:0;
+  for(const frame of frames.values()) frame.contentWindow.postMessage({generation,scene,deadline},'*');
+}
+function stepScene(delta){
+  const menu=$('scene');
+  menu.selectedIndex=(menu.selectedIndex+delta+menu.length)%menu.length;
+  changeScene(menu.value);
+  $('board-feedback').textContent='同步场景：'+menu.selectedOptions[0].textContent;
+}
+$('scene-prev').onclick=()=>stepScene(-1);
+$('scene-next').onclick=()=>stepScene(1);
+$('preview-width').oninput=event=>{
+  const width=event.target.valueAsNumber;
+  document.documentElement.style.setProperty('--preview-width',width+'px');
+  $('measured').value=width+' px';
+  for(const frame of frames.values())resize(frame);
+};
+$('reset-width').onclick=()=>{
+  $('preview-width').value='420';
+  $('preview-width').dispatchEvent(new Event('input'));
+  $('preview-width').focus();
+};
+for(const btn of $('mode').children)btn.onclick=()=>{
+  if (btn.id===document.body.dataset.mode) return;
+  if (btn.id==='solo') enterSolo(left);
+  else changeMode(btn.id);
+};
+for(const btn of $('pages').children)btn.onclick=()=>changePage(btn.id);
+$('scene').onchange=()=>changeScene($('scene').value);
+$('swap').onclick=()=>moveCard(left,1);
+$('back').onclick=()=>{
+  if(document.body.dataset.mode==='solo' && returnPair){
+    [left,right]=returnPair;
+    changeMode('pair');
+  } else changeMode('all');
+  $(document.body.dataset.mode).focus();
+};
+for(const group of [$('mode'),$('pages'),$('saved-tabs')]){
+  group.addEventListener('keydown',e=>{
+    const buttons=[...group.children], i=buttons.indexOf(e.target);
+    if(i<0 || !['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    const step=e.key==='ArrowRight'?1:-1;
+    const idx=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+step+buttons.length)%buttons.length;
+    buttons[idx].click();
+    group.children[idx].focus();
+  });
+}
+for(const el of [$('left'),$('right')]){
+  defaults.forEach((_,i)=>el.add(new Option(label(i),String(i))));
+  el.onchange=()=>{
+    const id=Number(el.value);
+    if(id===left || id===right) [left,right]=[right,left];
+    else if(el.id==='left') left=id;
+    else right=id;
+    showBoard();
+  };
+}
+window.addEventListener('message',event=>{
+  if(event.origin!=='null' || event.data?.generation!==generation)return;
+  for (const [id,frame] of frames){
+    if(frame.contentWindow!==event.source)continue;
+    const data=event.data;
+    if(data.type==='navigate') return changePage(data.page);
+    if(data.type==='sample') return changeScene('live');
+    const look=[data.layout,data.theme,data.avatar];
+    if(data.type!=='display'||!validLook(look)||!['zh','en'].includes(data.lang))return;
+    if (data.scene!==$('scene').value) {
+      frame.contentWindow.postMessage({generation,scene:$('scene').value,deadline},'*');
+      return;
+    }
+    frame.dataset.editing=String(data.editing===true);
+    frame.dataset.still=String(data.still===true);
+    frame.dataset.paused=String(data.paused===true);
+    frame.dataset.greeting=String(data.greeting===true);
+    const paused=motionButton.getAttribute("aria-pressed")==="true";
+    if(paused!==data.paused)frame.contentWindow.postMessage({generation,paused},'*');
+    if (!data.editing) {
+      choices[id]=look;
+      still[id]=data.still===true;
+      editing.delete(id);
+    } else if (!data.peeking) editing.set(id,{look,still:data.still===true});
+    langs[id]=data.lang;
+    frame.dataset.look=look.join(' ');
+    frame.dataset.page=data.page;
+    frame.dataset.verdict=data.verdict||'';
+    if(Number.isFinite(data.height) && data.height>0){
+      frame.dataset.height=String(Math.max(360,Math.min(704,data.height)));
+      resize(frame);
+    }
+
+    describeCard(id);
+    // Handle a page switch made before the iframe finished loading.
+    if(!data.editing && data.page!==page)frame.contentWindow.postMessage({generation,page},'*');
+    break;
+  }
+});
+function openDecision(pick,viewing){
+  draft=pick;
+  const title=pick?'方案 '+'ABCD'[pick.id]+' · '+describe(pick.look)+(pick.still?' · 减少动效':''):'每种外观都可独立保存';
+  $('decisionTitle').textContent=viewing?'我的搭配':'保存这款搭配？';
+  $('choice').textContent=title;
+  $('scope').textContent=pick?'仅保存在当前浏览器，其他款式和实际网络设置不变。':'先试着调整任一小窗的外观，完成后点「保存这款」。';
+  const tabs=$('saved-tabs');
+  tabs.hidden=!viewing || !pick;
+  tabs.replaceChildren();
+  if (viewing && pick) {
+    for (const [index,look] of Object.entries(savedLooks)) {
+      const id=Number(index);
+      const btn=document.createElement('button');
+      btn.textContent='ABCD'[id];
+      btn.setAttribute('aria-label',label(id)+' '+describe(look));
+      btn.setAttribute('aria-pressed',String(id===pick.id));
+      btn.onclick=()=>{openDecision({id,look:[...look],still:savedMotion[id]},true);tabs.querySelector('[aria-pressed=true]').focus();};
+      tabs.append(btn);
+    }
+  }
+  $('save').hidden=viewing;
+  $('review').hidden=$('copy').hidden=$('copytext').hidden=!viewing||!pick;
+  $('copytext').value=pick?title+'。WNK / '+pick.look.join(' / '):'';
+  $('notice').textContent='';
+  if(!$('decision').open)$('decision').showModal();
+}
+$('close').onclick=()=>$('decision').close();
+$('saved').onclick=()=>openDecision(lastSavedId===null?null:{id:lastSavedId,look:savedLooks[lastSavedId].slice(),still:savedMotion[lastSavedId]},true);
+$('save').onclick=()=>{
+  if(!draft)return;
+  savedLooks[draft.id]=draft.look.slice();
+  savedMotion[draft.id]=!!draft.still;
+  lastSavedId=draft.id;
+  const ok=persistSaved();
+  markSaved();
+  openDecision(draft,true);
+  $('notice').textContent=ok?'搭配已保存，可切换字母复看。':'本次有效。浏览器未允许存储，请复制选择。';
+  $('copy').focus();
+};
+$('review').onclick=()=>{
+  if(!draft)return;
+  $('decision').close();
+  choices[draft.id]=draft.look.slice();
+  still[draft.id]=!!draft.still;
+  editing.delete(draft.id);
+  enterSolo(draft.id);
+};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('copytext').value);$('notice').textContent='已复制，可以直接粘贴到对话中。';}
+  catch{$('copytext').select();$('notice').textContent='已选中文字，请手动复制。';}
+};
+if(location.hash==="#fleet")changePage("fleet");
+showBoard();
+markSaved();
+</script>
+</body>
+</html>
