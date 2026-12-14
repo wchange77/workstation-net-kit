@@ -183,13 +183,158 @@ private extension FleetHost {
     var symbol: String { platform == "linux" ? "server.rack" : local == true ? "desktopcomputer" : "laptopcomputer" }
 }
 
+// Cindy Signature Physical Damped Liquid-Wave Telemetry Tube
+private struct LiquidWaveTube: View {
+    let fillRatio: CGFloat
+    let color: Color
+    let active: Bool
+    let light: Bool
+    let pulseStart: Date
+    let reduceMotion: Bool
+
+    var body: some View {
+        let elapsed = Date().timeIntervalSince(pulseStart)
+        let activeWave = !reduceMotion && elapsed < 1.85
+        TimelineView(.animation(minimumInterval: 1.0 / 45.0, paused: !activeWave)) { tick in
+            let dt = max(0, tick.date.timeIntervalSince(pulseStart))
+            let decay = activeWave ? exp(-dt * 2.1) : 0
+            Canvas { ctx, size in
+                let w = size.width
+                let h = size.height
+                let inner = CGRect(x: 2, y: 2, width: w - 4, height: h - 4)
+                let clipPath = Path(roundedRect: inner, cornerRadius: 8.5, style: .continuous)
+
+                // 1. Subtle diagonal cycle hatch inside upper glass cavity (Cindy quota-tube detail)
+                ctx.drawLayer { layer in
+                    layer.clip(to: clipPath)
+                    var hatch = Path()
+                    let step: CGFloat = 6
+                    var x: CGFloat = -h
+                    while x < w + h {
+                        hatch.move(to: CGPoint(x: x, y: h))
+                        hatch.addLine(to: CGPoint(x: x + h, y: 0))
+                        x += step
+                    }
+                    layer.stroke(hatch, with: .color((light ? Color.black : Color.white).opacity(light ? 0.045 : 0.055)), lineWidth: 0.7)
+
+                    // 2. Damped double-harmonic liquid surface
+                    let baseTop = inner.maxY - max(10, inner.height * fillRatio)
+                    let amp: CGFloat = CGFloat(decay) * (active ? 3.4 : 2.2)
+                    var wave = Path()
+                    wave.move(to: CGPoint(x: inner.minX, y: inner.maxY))
+                    let steps = 18
+                    for i in 0...steps {
+                        let u = CGFloat(i) / CGFloat(steps)
+                        let px = inner.minX + u * inner.width
+                        let wy = baseTop + amp * (
+                            sin(u * .pi * 2.1 - CGFloat(dt * 6.5))
+                            + 0.42 * sin(u * .pi * 3.8 + CGFloat(dt * 9.2))
+                        )
+                        wave.addLine(to: CGPoint(x: px, y: wy))
+                    }
+                    wave.addLine(to: CGPoint(x: inner.maxX, y: inner.maxY))
+                    wave.closeSubpath()
+
+                    let liquidGrad = Gradient(colors: [
+                        color.opacity(active ? 0.94 : 0.76),
+                        color.opacity(active ? 0.70 : 0.48)
+                    ])
+                    layer.fill(
+                        wave,
+                        with: .linearGradient(liquidGrad, startPoint: CGPoint(x: inner.midX, y: baseTop), endPoint: CGPoint(x: inner.midX, y: inner.maxY))
+                    )
+
+                    // 3. Meniscus top bright rim highlight
+                    var crest = Path()
+                    for i in 0...steps {
+                        let u = CGFloat(i) / CGFloat(steps)
+                        let px = inner.minX + u * inner.width
+                        let wy = baseTop + amp * (
+                            sin(u * .pi * 2.1 - CGFloat(dt * 6.5))
+                            + 0.42 * sin(u * .pi * 3.8 + CGFloat(dt * 9.2))
+                        )
+                        if i == 0 { crest.move(to: CGPoint(x: px, y: wy)) }
+                        else { crest.addLine(to: CGPoint(x: px, y: wy)) }
+                    }
+                    layer.stroke(crest, with: .color(Color.white.opacity(light ? 0.68 : 0.42)), lineWidth: 1.0)
+                }
+            }
+        }
+    }
+}
+
 private struct ShoreLights: View {
     @ObservedObject var store: WardStore
     let tint: UInt32
     let palette: CindyPalette
     @State private var aim = CGPoint.zero
+    @State private var pulseStart = Date()
     @GestureState private var down = false
     @Environment(\.accessibilityReduceMotion) var still
+
+    private func tubeColumn(_ host: FleetHost, tubeW: CGFloat) -> some View {
+        let active = host.id == store.active?.id
+        let barColor: Color = host.signal == 3 ? palette.alert : host.signal == 2 ? palette.warn :
+            host.signal == 1 ? palette.pass : palette.ink3
+        let fillHeight: CGFloat = host.signal == 1 ? 0.86 : host.signal == 2 ? 0.60 : host.signal == 3 ? 0.34 : 0.18
+        let metricLabel: String = !host.reachable ? "离线" :
+            host.signal == 3 ? "异常" :
+            host.elapsed_ms < 1000 ? "\(host.elapsed_ms) ms" : String(format: "%.1f s", Double(host.elapsed_ms) / 1000)
+        let glassFill: Color = palette.light ? Color.white.opacity(0.76) : Color.black.opacity(0.32)
+        let rimColor: Color = active ? palette.brandBlue.opacity(0.88) : palette.line
+        let shadowAlpha: Double = active ? (palette.light ? 0.10 : 0.32) : 0.04
+        return Button {
+            pulseStart = Date()
+            store.choose(host.id)
+        } label: {
+            VStack(spacing: 4) {
+                Text(metricLabel)
+                    .font(.system(size: 10, weight: active ? .semibold : .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(active ? palette.ink : palette.ink2)
+                    .lineLimit(1)
+
+                ZStack {
+                    if active {
+                        // Fill-only translucent ghost backing for clean Cindy 3D stacked-card depth
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(barColor.opacity(palette.light ? 0.16 : 0.20))
+                            .frame(width: tubeW, height: 56)
+                            .offset(x: 4.5, y: 2)
+                    }
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(glassFill)
+                        LiquidWaveTube(
+                            fillRatio: fillHeight,
+                            color: barColor,
+                            active: active,
+                            light: palette.light,
+                            pulseStart: pulseStart,
+                            reduceMotion: still
+                        )
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(rimColor, lineWidth: active ? 1.25 : 0.65)
+                    }
+                    .frame(width: tubeW, height: 60)
+                    .shadow(color: .black.opacity(shadowAlpha), radius: active ? 6 : 2, y: active ? 3 : 1)
+                }
+                .offset(y: active && !still ? -2 : 0)
+                .animation(still ? nil : .easeOut(duration: 0.18), value: active)
+
+                Text(host.name)
+                    .font(.system(size: 10, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? palette.ink : palette.ink2)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(host.name + " · " + host.caption)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .help(host.name + " · " + host.caption + " (" + host.duration + ")")
+    }
 
     var body: some View {
         let devices = store.report?.hosts ?? []
@@ -197,54 +342,23 @@ private struct ShoreLights: View {
         let coast = TideMaterial(kind: 5, size: CGSize(width: 356, height: 116), tint: tint,
                                  point: still ? .zero : aim, press: down && !still ? 1 : 0,
                                  hover: 0, stations: devices.map(\.signal), selected: chosen)
-        HStack(spacing: 8) {
+        let tubeW: CGFloat = min(40, max(26, 232 / CGFloat(max(devices.count, 1))))
+        HStack(spacing: 10) {
             ForEach(devices) { host in
-                let active = host.id == store.active?.id
-                let barColor: Color = host.signal == 3 ? palette.alert : host.signal == 2 ? palette.warn :
-                    host.signal == 1 ? palette.pass : palette.ink3
-                let fillHeight: CGFloat = host.signal == 1 ? 0.86 : host.signal == 2 ? 0.60 : host.signal == 3 ? 0.34 : 0.16
-                Button { store.choose(host.id) } label: {
-                    VStack(spacing: 4) {
-                        Spacer(minLength: 0)
-                        // Cindy Quota-Tray Liquid Tube Health Gauge
-                        ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(palette.tile)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .stroke(active ? palette.brandBlue.opacity(0.85) : palette.line, lineWidth: active ? 1.25 : 0.6)
-                                )
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(barColor.opacity(active ? 0.88 : 0.62))
-                                .frame(height: max(8, 54 * fillHeight))
-                                .padding(3)
-                        }
-                        .frame(width: min(36, max(20, 220 / CGFloat(max(devices.count, 1)))), height: 60)
-                        Text(host.name)
-                            .font(.system(size: 10, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? palette.ink : palette.ink2)
-                            .lineLimit(1)
-                    }
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(host.name + " · " + host.caption)
-                    .accessibilityAddTraits(active ? .isSelected : [])
-                    .help(host.name + " · " + host.caption)
+                tubeColumn(host, tubeW: tubeW)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 22)
         .frame(width: 356, height: 116)
         .background(
             ZStack {
-                coast.opacity(palette.light ? 0.22 : 0.36)
+                coast.opacity(palette.light ? 0.16 : 0.28)
                     .animation(still ? nil : .easeOut(duration: 0.13), value: coast.animatableData)
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(palette.tile)
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.line, lineWidth: 0.6))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(palette.line, lineWidth: 0.65))
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
             }
         )
         .contentShape(Rectangle())
@@ -253,6 +367,8 @@ private struct ShoreLights: View {
             if case .active(let p) = phase { aim = CGPoint(x: p.x / 178 - 1, y: p.y / 58 - 1) }
             else { aim = .zero }
         }
+        .onAppear { pulseStart = Date() }
+        .onReceive(store.$report) { _ in pulseStart = Date() }
     }
 }
 
@@ -304,6 +420,14 @@ extension WardRootView {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(p.edge, lineWidth: 0.75)
         )
+        .overlay(alignment: .top) {
+            // Subtle Dynamic Island crown grab-bar connecting collapsed island & expanded sheet
+            Capsule()
+                .fill(p.ink.opacity(p.light ? 0.14 : 0.18))
+                .frame(width: 34, height: 3.5)
+                .padding(.top, 5)
+                .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder private var windowOptions: some View {
@@ -319,23 +443,38 @@ extension WardRootView {
 
     private var tideHeader: some View {
         let p = palette
+        let statusAccent: Color = store.mood == .alert ? p.alert : store.mood == .warn ? p.warn : p.pass
         return HStack(spacing: 5) {
             Button(action: store.toggleLooks) {
                 if WardStore.poses != nil {
                     TidePortrait(actor: store.headerActor, width: 22, running: store.isWindowVisible)
+                        .overlay(Circle().stroke(p.line, lineWidth: 0.75))
                 } else { Image(systemName: "shield.lefthalf.filled") }
             }.buttonStyle(TidePress(28, 28, .icon)).disabled(busy)
                 .accessibilityLabel("切换左上角角色").help(actorLabels[store.headerActor])
-            Text(sideBySide ? "巡线台 · 试用" : "巡线台")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(p.ink)
+            HStack(spacing: 1) {
+                Text(sideBySide ? "巡线台 · 试用" : "巡线台")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(p.ink)
+                Circle()
+                    .fill(statusAccent)
+                    .frame(width: 4.5, height: 4.5)
+                    .offset(y: 3)
+            }
             Spacer(minLength: 0)
-            Button("外观", action: store.toggleLooks).buttonStyle(TidePress(44, 28)).disabled(busy)
+            // Direct 1-click Cindy Paper (Light) / Charcoal (Dark) toggle
+            Button { store.isLightTheme.toggle() } label: {
+                Image(systemName: store.isLightTheme ? "moon.fill" : "sun.max.fill")
+                    .font(.system(size: 11, weight: .medium))
+            }.buttonStyle(TidePress(28, 28, .icon)).disabled(busy)
+                .accessibilityLabel(store.isLightTheme ? "切换暖炭深色" : "切换暖纸浅色")
+                .help(store.isLightTheme ? "切换暖炭深色" : "切换暖纸浅色")
+            Button("外观", action: store.toggleLooks).buttonStyle(TidePress(42, 28)).disabled(busy)
             Button { store.openInside() } label: {
-                HStack(spacing: 5) { Image(systemName: "slider.horizontal.3").font(.system(size: 11)); Text("设置") }
-            }.buttonStyle(TidePress(60, 28)).disabled(busy)
-            Button { store.isPetMode = true } label: { Image(systemName: "minus").font(.system(size: 11, weight: .medium)) }
-                .buttonStyle(TidePress(28, 28, .icon)).accessibilityLabel("收起为猫猫")
+                HStack(spacing: 4) { Image(systemName: "slider.horizontal.3").font(.system(size: 10.5)); Text("设置") }
+            }.buttonStyle(TidePress(56, 28)).disabled(busy)
+            Button { store.isPetMode = true } label: { Image(systemName: "chevron.up").font(.system(size: 10.5, weight: .semibold)) }
+                .buttonStyle(TidePress(28, 28, .icon)).accessibilityLabel("收起为灵动岛").help("收起为灵动岛")
         }.padding(.horizontal, 14)
             .contextMenu {
                 Button("配置向导") { store.openInside(.setup) }.disabled(busy)
@@ -346,23 +485,40 @@ extension WardRootView {
     private var summary: some View {
         let p = palette
         let lead = !hasRepair && !busy && !store.isRefreshing
-        return HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(headline)
-                    .font(.system(size: 24, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(p.ink)
+        return HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    if let report = store.report, report.partial != true, report.summary.total > 0 {
+                        Text("\(report.summary.healthy)/\(report.summary.total)")
+                            .font(.system(size: 26, weight: .semibold))
+                            .monospacedDigit()
+                            .tracking(-0.6)
+                            .foregroundStyle(p.ink)
+                        Text(headline)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(alert ? p.alert : p.pass)
+                    } else {
+                        Text(headline)
+                            .font(.system(size: 22, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(p.ink)
+                    }
+                }
                 Group {
                     if let report = store.report, report.partial != true {
-                        Text("\(report.summary.total) 台设备 · \(String(store.lastUpdatedText.prefix(5))) 更新")
+                        Text("\(report.summary.total) 台已登记 · \(String(store.lastUpdatedText.prefix(5))) 更新")
                     } else {
                         Text(store.isRefreshing ? "正在读取本机状态…" : "请重新连接")
                     }
-                }.font(.system(size: 11.5)).foregroundStyle(p.ink2).lineLimit(1).help(store.updateCaption)
+                }.font(.system(size: 11)).monospacedDigit().foregroundStyle(p.ink2).lineLimit(1).help(store.updateCaption)
             }
             Spacer()
             Button(action: store.connectDevices) {
-                HStack(spacing: 6) { Image(systemName: "link").font(.system(size: 11, weight: .medium)); Text("一键连接") }
+                HStack(spacing: 6) {
+                    Image(systemName: store.isRefreshing ? "arrow.triangle.2.circlepath" : "link")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("一键连接")
+                }
             }.buttonStyle(TidePress(100, 32, lead ? .porcelain : .bare))
                 .disabled(busy || store.isRefreshing).help("连接并复查已登记设备")
         }.padding(.horizontal, 16)
@@ -377,7 +533,7 @@ extension WardRootView {
             store.choose(host.id)
         } label: {
             HStack(spacing: 9) {
-                ZStack {
+                ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(p.tile)
                         .frame(width: 26, height: 26)
@@ -388,17 +544,30 @@ extension WardRootView {
                     Image(systemName: host.symbol)
                         .font(.system(size: 11.5))
                         .foregroundStyle(tint)
+                        .frame(width: 26, height: 26)
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(p.panelBase, lineWidth: 1))
+                        .offset(x: 1, y: 1)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text(host.name).lineLimit(1).font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(p.ink)
-                        Text(host.role).fixedSize().font(.system(size: 10)).foregroundStyle(p.ink3)
-                    }
+                HStack(spacing: 5) {
+                    Text(host.name).lineLimit(1).font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(p.ink)
+                    Text(host.role).fixedSize()
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(p.ink2)
+                        .padding(.horizontal, 5).padding(.vertical, 1.5)
+                        .background(Capsule().fill(p.ink.opacity(p.light ? 0.06 : 0.09)))
                 }
                 Spacer(minLength: 3)
-                Text(host.duration).fixedSize().font(.system(size: 11)).monospacedDigit().foregroundStyle(p.ink2)
-                Text(host.caption).font(.system(size: 11.5, weight: .medium)).frame(width: 34, alignment: .trailing).foregroundStyle(tint)
+                Text(host.duration).fixedSize().font(.system(size: 10.5)).monospacedDigit().foregroundStyle(p.ink2)
+                Text(host.caption)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(tint.opacity(p.light ? 0.11 : 0.16)))
+                    .fixedSize()
             }
             .padding(.horizontal, 10)
             .frame(width: 324, height: 40)
@@ -407,7 +576,7 @@ extension WardRootView {
                     .fill(selected ? p.tileSelected : p.tile.opacity(0.65))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(selected ? p.brandBlue.opacity(0.55) : p.line, lineWidth: selected ? 1 : 0.5)
+                            .stroke(selected ? (host.signal == 3 ? p.alert.opacity(0.65) : p.brandBlue.opacity(0.58)) : p.line, lineWidth: selected ? 1 : 0.5)
                     )
             )
         }.buttonStyle(TidePress(324, 42)).help(host.name + " · " + host.caption)
@@ -442,20 +611,57 @@ extension WardRootView {
         let p = palette
         return Canvas { ctx, size in
             var axis = Path()
-            axis.move(to: CGPoint(x: 0, y: 17))
-            axis.addLine(to: CGPoint(x: size.width, y: 17))
-            ctx.stroke(axis, with: .color(p.ink3.opacity(0.55)), style: StrokeStyle(lineWidth: 0.6, dash: [1, 2]))
-            var trace = Path()
-            for (i, sample) in store.samples.reversed().enumerated() {
-                let ratio = CGFloat(sample.summary.healthy) / CGFloat(max(1, sample.summary.total))
-                let pt = CGPoint(x: size.width - 2 - CGFloat(i) * size.width / 18, y: 17 - 13 * ratio)
-                if i == 0 {
-                    trace.move(to: pt)
-                    ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 1.8, y: pt.y - 1.8, width: 3.6, height: 3.6)), with: .color(p.brandBlue))
-                } else { trace.addLine(to: pt) }
+            axis.move(to: CGPoint(x: 0, y: 18))
+            axis.addLine(to: CGPoint(x: size.width, y: 18))
+            ctx.stroke(axis, with: .color(p.ink3.opacity(0.45)), style: StrokeStyle(lineWidth: 0.6, dash: [1, 2]))
+            var line = Path()
+            var area = Path()
+            var firstPt: CGPoint?
+            var lastPt: CGPoint?
+            let items = Array(store.samples.reversed())
+            let denom = CGFloat(max(1, items.count - 1))
+            let span = size.width - 6
+            if items.count == 1, let only = items.first {
+                let ratio = CGFloat(only.summary.healthy) / CGFloat(max(1, only.summary.total))
+                let y = 18 - 14 * ratio
+                let p0 = CGPoint(x: 3, y: y), p1 = CGPoint(x: size.width - 3, y: y)
+                line.move(to: p0); line.addLine(to: p1)
+                area.move(to: CGPoint(x: 3, y: 18)); area.addLine(to: p0); area.addLine(to: p1); area.addLine(to: CGPoint(x: size.width - 3, y: 18)); area.closeSubpath()
+                firstPt = p1; lastPt = p0
+            } else {
+                for (i, sample) in items.enumerated() {
+                    let ratio = CGFloat(sample.summary.healthy) / CGFloat(max(1, sample.summary.total))
+                    let x = size.width - 3 - CGFloat(i) * span / denom
+                    let pt = CGPoint(x: x, y: 18 - 14 * ratio)
+                    if i == 0 {
+                        line.move(to: pt)
+                        area.move(to: CGPoint(x: pt.x, y: 18))
+                        area.addLine(to: pt)
+                        firstPt = pt
+                    } else {
+                        line.addLine(to: pt)
+                        area.addLine(to: pt)
+                    }
+                    lastPt = pt
+                }
             }
-            ctx.stroke(trace, with: .color(p.ink2), lineWidth: 1.1)
-        }.frame(width: 107, height: 19)
+            if let lastPt, firstPt != nil {
+                area.addLine(to: CGPoint(x: lastPt.x, y: 18))
+                area.closeSubpath()
+                ctx.fill(
+                    area,
+                    with: .linearGradient(
+                        Gradient(colors: [p.brandBlue.opacity(0.28), p.brandBlue.opacity(0.02)]),
+                        startPoint: CGPoint(x: 0, y: 4),
+                        endPoint: CGPoint(x: 0, y: 18)
+                    )
+                )
+            }
+            ctx.stroke(line, with: .color(p.brandBlue.opacity(0.88)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+            if let pt = firstPt {
+                ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 2.2, y: pt.y - 2.2, width: 4.4, height: 4.4)), with: .color(p.brandBlue))
+            }
+        }.frame(width: 110, height: 20)
     }
 
     @ViewBuilder private var lowerSection: some View {
@@ -565,9 +771,19 @@ extension WardRootView {
                     Text("一键修复")
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(hasRepair ? p.crimson : p.ink3)
+                        .foregroundStyle(hasRepair ? p.crimson : p.ink2)
                 }
-            }.buttonStyle(TidePress(104, 32, hasRepair ? .porcelain : .bare))
+                .frame(width: 106, height: 33)
+                .background(
+                    Group {
+                        if !hasRepair {
+                            Capsule()
+                                .fill(p.ink.opacity(p.light ? 0.06 : 0.08))
+                                .overlay(Capsule().stroke(p.line, lineWidth: 0.6))
+                        }
+                    }
+                )
+            }.buttonStyle(TidePress(106, 33, hasRepair ? .porcelain : .bare))
                 .disabled(!hasRepair)
                 .help(hasRepair ? "核对一台设备再修复" : alert ? "需先连接并取得修复授权" : "无需修复")
         }.padding(.horizontal, 16)

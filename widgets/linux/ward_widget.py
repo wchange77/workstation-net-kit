@@ -91,43 +91,100 @@ window.wnk-transparent {
 .wnk-bubble {
     background-color: rgba(35, 34, 32, 0.96);
     color: #f2efe9;
-    border-radius: 12px;
-    border: 1px solid rgba(242, 239, 233, 0.14);
-    padding: 5px 10px;
-    font-size: 11px;
-}
-.wnk-pill-btn {
-    background-color: rgba(35, 34, 32, 0.96);
-    color: #f2efe9;
     border-radius: 999px;
-    border: 1px solid rgba(242, 239, 233, 0.16);
-    padding: 4px 11px;
-    font-size: 11px;
+    box-shadow: inset 0 0 0 1px rgba(242, 239, 233, 0.14);
+    padding: 4px 10px;
+    font-size: 10.5px;
     font-weight: 500;
+}
+.wnk-bubble.cindy-light {
+    background-color: rgba(249, 247, 242, 0.96);
+    color: #26221c;
+    box-shadow: inset 0 0 0 1px rgba(38, 34, 28, 0.12);
+}
+.wnk-island-pill {
+    background-image: linear-gradient(180deg, #252422 0%, #191817 100%);
+    color: #f2efe9;
+    border-radius: 21px;
+    box-shadow: inset 0 0 0 1px rgba(242, 239, 233, 0.15);
+}
+.wnk-island-pill.cindy-light {
+    background-image: linear-gradient(180deg, #faf8f3 0%, #ece9e2 100%);
+    color: #26221c;
+    box-shadow: inset 0 0 0 1px rgba(38, 34, 28, 0.14);
+}
+.wnk-island-pill.wnk-pill-alert {
+    box-shadow: inset 0 0 0 1px rgba(217, 31, 55, 0.78);
+}
+.wnk-island-pill.wnk-pill-warn {
+    box-shadow: inset 0 0 0 1px rgba(234, 107, 23, 0.70);
+}
+.wnk-island-paw {
+    background-color: #f7f4ec;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgba(38, 34, 28, 0.72);
+}
+.wnk-island-btn {
+    background-color: transparent;
+    border: 0;
+    padding: 0;
     min-height: 0;
     min-width: 0;
-}
-.wnk-pill-btn:hover {
-    background-color: rgba(48, 46, 43, 0.98);
-}
-.wnk-pill-warn {
-    border-color: rgba(234, 107, 23, 0.72);
-}
-.wnk-pill-alert {
-    border-color: rgba(217, 31, 55, 0.85);
-}
-.wnk-round-btn {
-    background-color: rgba(35, 34, 32, 0.96);
     color: #f2efe9;
-    border-radius: 999px;
-    border: 1px solid rgba(242, 239, 233, 0.16);
-    padding: 2px 3px;
-    font-size: 11px;
-    min-height: 24px;
-    min-width: 24px;
+    font-size: 12px;
+    font-weight: 500;
 }
-.wnk-round-btn:hover {
-    background-color: rgba(48, 46, 43, 0.98);
+.cindy-light .wnk-island-btn { color: #26221c; }
+.wnk-island-ref {
+    background-color: transparent;
+    border: 0;
+    border-radius: 999px;
+    padding: 0;
+    min-height: 20px;
+    min-width: 20px;
+    color: #b5b0a8;
+    font-size: 10.5px;
+}
+.wnk-island-ref:hover { background-color: rgba(242, 239, 233, 0.10); }
+.cindy-light .wnk-island-ref { color: #6b665e; }
+.cindy-light .wnk-island-ref:hover { background-color: rgba(38, 34, 28, 0.08); }
+.wnk-crown-bar {
+    background-color: rgba(242, 239, 233, 0.18);
+    border-radius: 2px;
+}
+.cindy-light .wnk-crown-bar { background-color: rgba(38, 34, 28, 0.15); }
+.tide-ratio { color: #f2efe9; font-size: 25px; font-weight: 600; }
+.cindy-light .tide-ratio { color: #26221c; }
+.tide-role-pill {
+    background-color: rgba(242, 239, 233, 0.09);
+    color: #b5b0a8;
+    border-radius: 999px;
+    padding: 1px 5px;
+    font-size: 9.5px;
+}
+.cindy-light .tide-role-pill { background-color: rgba(38, 34, 28, 0.07); color: #6b665e; }
+.tide-state-pill {
+    border-radius: 999px;
+    padding: 1px 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+.tide-state-ok { background-color: rgba(42, 174, 91, 0.16); color: #2aae5b; }
+.cindy-light .tide-state-ok { background-color: rgba(23, 124, 60, 0.11); color: #177c3c; }
+.tide-state-warn { background-color: rgba(243, 161, 21, 0.17); color: #f3a115; }
+.cindy-light .tide-state-warn { background-color: rgba(196, 81, 14, 0.12); color: #c4510e; }
+.tide-state-alert { background-color: rgba(248, 113, 113, 0.18); color: #f87171; }
+.cindy-light .tide-state-alert { background-color: rgba(217, 31, 55, 0.12); color: #d91f37; }
+.tide-state-muted { background-color: rgba(242, 239, 233, 0.09); color: #a8a39b; }
+.cindy-light .tide-state-muted { background-color: rgba(38, 34, 28, 0.07); color: #757068; }
+.tide-repair-muted {
+    background-color: rgba(242, 239, 233, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(242, 239, 233, 0.11);
+    border-radius: 999px;
+}
+.cindy-light .tide-repair-muted {
+    background-color: rgba(38, 34, 28, 0.06);
+    box-shadow: inset 0 0 0 1px rgba(38, 34, 28, 0.10);
 }
 /* Cindy Quota-Tray Solid Warm Charcoal (Linux blur-free native fallback) */
 .wnk-card-shell {
@@ -609,15 +666,39 @@ def draw_mascot(
 
 
 # One seamless 36-frame loop. Never encode a fresh PNG on every idle tick.
-@lru_cache(maxsize=40)
+@lru_cache(maxsize=48)
 def render_mascot_pixbuf(
     size: int, mood: str, phase: float, is_petted: bool, is_blinking: bool,
-    gaze: tuple[int, int] = (0, 0), poses=None, actor: int = 0,
+    gaze: tuple[int, int] = (0, 0), poses=None, actor: int = 0, compact: bool = False,
 ) -> GdkPixbuf.Pixbuf:
     """Render mascot to a Cairo ImageSurface and load via PixbufLoader (zero gi-cairo dependency)."""
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     ctx = cairo.Context(surface)
-    draw_mascot(ctx, float(size), float(size), mood, phase, is_petted, is_blinking, gaze, poses, actor)
+    if compact and poses is not None:
+        ix, iy = (round(v / 4) + 1 for v in gaze)
+        frame = 12 + ix if is_petted else 9 + ix if is_blinking else iy * 3 + ix
+        tile = frame + 16 * actor
+        bob = math.sin(phase) * 1.4
+        ctx.save()
+        ctx.translate(size / 2.0, size / 2.0 - 2.0 + bob)
+        ctx.rotate(gaze[0] * math.pi / 144.0)
+        r = size * 0.44
+        ctx.arc(0, 0, r, 0, math.tau)
+        ctx.clip()
+        d = size * 0.92
+        ctx.scale(d / 128.0, d / 128.0)
+        ctx.set_source_surface(poses, -64 - (tile % 4) * 128, -64 - (tile // 4) * 128)
+        ctx.paint()
+        ctx.restore()
+        if mood == "alert":
+            ctx.arc(size * 0.82, size * 0.20, 6.5, 0, math.tau)
+            ctx.set_source_rgb(0.969, 0.004, 0.129)
+            ctx.fill_preserve()
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.set_line_width(1.2)
+            ctx.stroke()
+    else:
+        draw_mascot(ctx, float(size), float(size), mood, phase, is_petted, is_blinking, gaze, poses, actor)
     buf = io.BytesIO()
     surface.write_to_png(buf)
     loader = GdkPixbuf.PixbufLoader.new_with_type("png")
@@ -698,9 +779,26 @@ class LinuxWardWindow(Gtk.Window):
         self.set_skip_taskbar_hint(True)
         self.set_keep_above(self.is_pinned)
         self.connect("destroy", Gtk.main_quit)
-        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.add_events(
+            Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        )
         self.connect("motion-notify-event", self._track_pointer)
+        self.connect("enter-notify-event", self._enter_window)
         self.connect("leave-notify-event", self._leave_window)
+        self._hover_open_id: int | None = None
+        self._hover_close_id: int | None = None
+        self._hover_expanded = False
+        self._island_pill: Gtk.Box | None = None
+        self._island_bars_img: Gtk.Image | None = None
+        self._island_orb_img: Gtk.Image | None = None
+        self._island_paws: Gtk.Image | None = None
+        self._tubes_img: Gtk.Image | None = None
+        self._hero_ratio: Gtk.Label | None = None
+        self._brand_dot_img: Gtk.Image | None = None
+        self._header_theme_btn: Gtk.Button | None = None
+        self._repair_muted_bg: Gtk.Box | None = None
 
         self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(self.root_box)
@@ -773,10 +871,11 @@ class LinuxWardWindow(Gtk.Window):
         return 530
 
     def _position_window(self, initial: bool = False) -> None:
-        w, h = (206, 220) if self.is_pet_mode else (356, self._panel_height())
+        w, h = (264, 106) if self.is_pet_mode else (356, self._panel_height())
         self.set_size_request(w, h)
         minimum, _ = self.get_preferred_size()
         w, h = max(w, minimum.width), max(h, minimum.height)
+        old_w, _old_h = self.get_size()
         self.resize(w, h)
         display = Gdk.Display.get_default()
         if display is None:
@@ -787,12 +886,18 @@ class LinuxWardWindow(Gtk.Window):
             return
         work = mon.get_workarea()
         if initial:
-            x = work.x + 20 if self.preview else work.x + work.width - w - 20
-            self.move(x, work.y + work.height - h - 24)
+            if self.is_pet_mode and not self.preview:
+                x = work.x + (work.width - w) // 2
+                y = work.y + 6
+            else:
+                x = work.x + 20 if self.preview else work.x + work.width - w - 20
+                y = work.y + work.height - h - 24
+            self.move(x, y)
         else:
             cx, cy = self.get_position()
-            nx = max(work.x + 8, min(work.x + work.width - w - 12, cx))
-            ny = max(work.y + 8, min(work.y + work.height - h - 12, cy))
+            mid_x = cx + max(old_w, 1) // 2
+            nx = max(work.x + 8, min(work.x + work.width - w - 8, mid_x - w // 2))
+            ny = max(work.y + 4, min(work.y + work.height - h - 8, cy))
             self.move(nx, ny)
 
     def current_mood(self) -> str:
@@ -1111,46 +1216,82 @@ class LinuxWardWindow(Gtk.Window):
         self._dock_confirm = self._dock_cancel = None
 
         if self.is_pet_mode:
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            box.set_margin_top(4)
-            box.set_margin_bottom(4)
-            box.set_margin_start(6)
-            box.set_margin_end(6)
+            # Cindy Dynamic Island (264 x 106) with corner-perched mini mascot + resting paws
+            fixed = Gtk.Fixed()
+            fixed.set_size_request(264, 106)
 
-            self._bubble_lbl = Gtk.Label(label="")
-            self._bubble_lbl.set_line_wrap(True)
-            self._bubble_lbl.set_max_width_chars(22)
-            self._bubble_lbl.set_justify(Gtk.Justification.CENTER)
-            self._bubble_lbl.get_style_context().add_class("wnk-bubble")
-            self._bubble_lbl.set_no_show_all(True)
-            box.pack_start(self._bubble_lbl, False, False, 0)
-
+            # Layer 1 (Back): Corner-perched mini mascot on top-right shoulder
             pet_ev = Gtk.EventBox()
             pet_ev.set_visible_window(False)
-            pet_ev.set_tooltip_text("点击打开巡线台 · 空格打招呼 · 拖动移动")
+            pet_ev.set_tooltip_text("悬停展开灵动岛 · 点击固定巡线台 · 拖动移动")
             self._pet_img = Gtk.Image()
-            self._pet_img.set_size_request(118, 118)
+            self._pet_img.set_size_request(50, 50)
             pet_ev.add(self._pet_img)
             self._attach_pet_interactions(pet_ev)
-            box.pack_start(pet_ev, False, False, 0)
+            fixed.put(pet_ev, 194, 0)
 
-            bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-            bar.set_halign(Gtk.Align.CENTER)
-            self._pill_btn = Gtk.Button(label="● 巡检中… ▾")
-            self._pill_btn.get_style_context().add_class("wnk-pill-btn")
-            self._pill_btn.set_tooltip_text("点击展开多机状态与环境安装面板")
-            self._pill_btn.connect("clicked", lambda *_: self.toggle_mode())
-            bar.pack_start(self._pill_btn, False, False, 0)
+            # Layer 2 (Middle): Sleek 236x42 Cindy Dynamic Island capsule
+            pill = self._island_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            pill.set_size_request(236, 42)
+            pill.get_style_context().add_class("wnk-island-pill")
+
+            self._island_orb_img = Gtk.Image()
+            self._island_orb_img.set_margin_start(12)
+            pill.pack_start(self._island_orb_img, False, False, 0)
+
+            self._pill_btn = Gtk.Button(label="巡检中…")
+            self._pill_btn.get_style_context().add_class("wnk-island-btn")
+            self._pill_btn.set_tooltip_text("鼠标放上自动展开，点击固定巡线台")
+            self._pill_btn.connect("clicked", lambda *_: (setattr(self, "_hover_expanded", False), self.toggle_mode()))
+            pill.pack_start(self._pill_btn, True, True, 0)
+
+            self._island_bars_img = Gtk.Image()
+            pill.pack_start(self._island_bars_img, False, False, 2)
 
             ref_btn = Gtk.Button(label="↻")
             self._register_refresh(ref_btn)
-            ref_btn.get_style_context().add_class("wnk-round-btn")
+            ref_btn.get_style_context().add_class("wnk-island-ref")
             ref_btn.set_tooltip_text("立即刷新")
             ref_btn.connect("clicked", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh()))
-            bar.pack_start(ref_btn, False, False, 0)
 
-            box.pack_start(bar, False, False, 2)
-            self.root_box.pack_start(box, True, True, 0)
+            chev = Gtk.Label(label="▾")
+            chev.get_style_context().add_class("tide-low")
+            chev.set_margin_end(9)
+            pill.pack_end(chev, False, False, 0)
+            pill.pack_end(ref_btn, False, False, 0)
+
+            fixed.put(pill, 14, 38)
+
+            # Layer 3 (Front): Crisp Cairo resting cat paws gripping the top-right rim
+            paw_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 32, 10)
+            pctx = cairo.Context(paw_surf)
+            for px in (1.0, 20.5):
+                # Soft drop shadow under paw
+                _rounded_rect(pctx, px, 3.0, 9.5, 5.5, 2.75)
+                pctx.set_source_rgba(0, 0, 0, 0.22)
+                pctx.fill()
+                # Cream cat paw with warm ink hairline
+                _rounded_rect(pctx, px, 1.5, 9.5, 5.5, 2.75)
+                pctx.set_source_rgb(0.969, 0.957, 0.925)
+                pctx.fill_preserve()
+                pctx.set_source_rgba(0.15, 0.13, 0.11, 0.72)
+                pctx.set_line_width(0.85)
+                pctx.stroke()
+            paws = self._island_paws = Gtk.Image.new_from_pixbuf(self._pixels(paw_surf))
+            paws.set_size_request(32, 10)
+            fixed.put(paws, 203, 34)
+
+            # Layer 4 (Below Island): Optional gentle speech toast when petted
+            self._bubble_lbl = Gtk.Label(label="")
+            self._bubble_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            self._bubble_lbl.set_max_width_chars(28)
+            self._bubble_lbl.set_size_request(232, 22)
+            self._bubble_lbl.set_justify(Gtk.Justification.CENTER)
+            self._bubble_lbl.get_style_context().add_class("wnk-bubble")
+            self._bubble_lbl.set_no_show_all(True)
+            fixed.put(self._bubble_lbl, 16, 82)
+
+            self.root_box.pack_start(fixed, True, True, 0)
         else:
             self._tide_panel()
 
@@ -1207,20 +1348,33 @@ class LinuxWardWindow(Gtk.Window):
             return row
 
         handle(shell)
+        # Subtle Dynamic Island crown grab-bar at top center
+        crown = Gtk.Box()
+        crown.set_size_request(34, 4)
+        crown.get_style_context().add_class("wnk-crown-bar")
+        shell.put(crown, 161, 5)
         self._header_img = Gtk.Image()
-        self._avatar_key = button(shell, "更换左上角角色", 14, 14, 28, 30, self._open_actor_picker, self._header_img)
-        text(shell, "巡线台 · 试用" if self.preview else "巡线台", "tide-logo", 48, 18, 128, 22)
-        self._dock_looks = button(shell, "外观", 201, 14, 46, 30, self._open_actor_picker)
-        self._settings = button(shell, "设置", 250, 14, 62, 30, lambda *_: self._open_inside("overview"),
+        self._avatar_key = button(shell, "更换左上角角色", 14, 15, 28, 30, self._open_actor_picker, self._header_img)
+        text(shell, "巡线台 · 试用" if self.preview else "巡线台", "tide-logo", 48, 19, 90, 22)
+        self._brand_dot_img = Gtk.Image()
+        shell.put(self._brand_dot_img, 128 if self.preview else 93, 28)
+        self._header_theme_btn = button(shell, "切换 暖纸 / 暖炭 主题", 174, 15, 28, 28, self._toggle_theme,
+                                        icon("weather-clear-night-symbolic"))
+        self._dock_looks = button(shell, "外观", 205, 15, 42, 28, self._open_actor_picker)
+        self._settings = button(shell, "设置", 251, 15, 60, 28, lambda *_: self._open_inside("overview"),
                                 icon("preferences-system-symbolic", "设置"))
-        button(shell, "收起为猫猫", 316, 15, 28, 28, lambda *_: self.toggle_mode(), icon("list-remove-symbolic"))
-        self._headline = text(shell, "", "tide-headline", 19, 62, 211, 36)
-        self._card_sub = text(shell, "", "tide-low", 19, 101, 216)
+        button(shell, "收起为灵动岛", 316, 15, 28, 28, lambda *_: (setattr(self, "_hover_expanded", False), self.toggle_mode()),
+               icon("go-up-symbolic"))
+        self._hero_ratio = text(shell, "", "tide-ratio", 19, 60, 56, 34)
+        self._headline = text(shell, "", "tide-headline", 72, 69, 160, 24)
+        self._card_sub = text(shell, "", "tide-low", 19, 99, 216)
         self._dock_connect = button(shell, "一键连接", 238, 74, 100, 33, self._dock_connect_now,
                                     icon("insert-link-symbolic", "一键连接"))
         self._register_refresh(self._dock_connect)
         self._dock_connect.get_accessible().set_name("一键连接")
-        self._coast = button(shell, "选择设备", 0, 125, 356, 116, self._pick_light, Gtk.Label())
+        self._tubes_img = Gtk.Image()
+        self._tubes_img.set_size_request(356, 116)
+        self._coast = button(shell, "选择设备", 0, 125, 356, 116, self._pick_light, self._tubes_img)
         view = self._device_view = Gtk.Fixed()
         shell.put(view, 0, 243)
         text(view, "我的设备", "tide-title", 19, 6, 148)
@@ -1272,6 +1426,10 @@ class LinuxWardWindow(Gtk.Window):
         shell.put(rule, 17, 458)
         self._system = text(shell, "", "tide-ink", 19, 473, 205)
         self._dock_note = text(shell, "", "tide-low", 19, 495, 207)
+        self._repair_muted_bg = Gtk.Box()
+        self._repair_muted_bg.set_size_request(104, 34)
+        self._repair_muted_bg.get_style_context().add_class("tide-repair-muted")
+        shell.put(self._repair_muted_bg, 234, 477)
         self._dock_repair = button(shell, "一键修复", 234, 477, 104, 34, self._dock_repair_now,
                                    icon("go-next-symbolic", "一键修复", True))
 
@@ -1339,22 +1497,221 @@ class LinuxWardWindow(Gtk.Window):
     def _draw_checks(self):
         canvas = cairo.ImageSurface(cairo.FORMAT_ARGB32, 110, 21)
         ctx = cairo.Context(canvas)
-        ctx.set_source_rgba(.65,.63,.60,.65)
-        ctx.set_line_width(1)
-        ctx.set_dash([1,3])
-        ctx.move_to(0,17.5)
-        ctx.line_to(107,17.5)
+        ctx.set_source_rgba(.65, .63, .60, .55)
+        ctx.set_line_width(0.8)
+        ctx.set_dash([1, 3])
+        ctx.move_to(2, 18.0)
+        ctx.line_to(108, 18.0)
         ctx.stroke()
         ctx.set_dash([])
-        ctx.set_line_width(1.25)
-        for i, (passed,total,_) in enumerate(self._readings):
-            x,y = 106-6*i, 17-13*passed/max(total,1)
-            ctx.line_to(x, y)
-        ctx.stroke()
-        if self._readings:
-            ctx.arc(106,17-13*self._readings[0][0]/max(self._readings[0][1],1),1.5,0,math.tau)
+        pts = []
+        n_pts = len(self._readings)
+        denom = max(1, n_pts - 1)
+        if n_pts == 1:
+            passed, total, _ = self._readings[0]
+            y = 18.0 - 14.0 * passed / max(total, 1)
+            pts = [(106.0, y), (4.0, y)]
+        else:
+            for i, (passed, total, _) in enumerate(self._readings):
+                x = 106.0 - i * 102.0 / denom
+                y = 18.0 - 14.0 * passed / max(total, 1)
+                pts.append((x, y))
+        if len(pts) > 1:
+            grad = cairo.LinearGradient(0, 4, 0, 18)
+            grad.add_color_stop_rgba(0, 0.255, 0.486, 0.867, 0.30)
+            grad.add_color_stop_rgba(1, 0.255, 0.486, 0.867, 0.02)
+            ctx.move_to(pts[-1][0], 18.0)
+            for x, y in reversed(pts):
+                ctx.line_to(x, y)
+            ctx.line_to(pts[0][0], 18.0)
+            ctx.close_path()
+            ctx.set_source(grad)
+            ctx.fill()
+        if pts:
+            ctx.set_source_rgba(0.255, 0.486, 0.867, 0.90)
+            ctx.set_line_width(1.35)
+            for i, (x, y) in enumerate(reversed(pts)):
+                (ctx.move_to if i == 0 else ctx.line_to)(x, y)
+            ctx.stroke()
+            ctx.arc(pts[0][0], pts[0][1], 2.2, 0, math.tau)
             ctx.fill()
         self._graph.set_from_pixbuf(self._pixels(canvas))
+
+    def _draw_island_decor(self, mood: str) -> None:
+        # 1. Breathing status orb
+        if self._island_orb_img is not None:
+            rgb = {
+                "happy": (0.165, 0.682, 0.357),
+                "warn": (0.918, 0.420, 0.090),
+                "alert": (0.851, 0.122, 0.216),
+            }.get(mood, (0.255, 0.486, 0.867))
+            orb = cairo.ImageSurface(cairo.FORMAT_ARGB32, 16, 16)
+            ctx = cairo.Context(orb)
+            ctx.arc(8, 8, 7.2, 0, math.tau)
+            ctx.set_source_rgba(*rgb, 0.24)
+            ctx.fill()
+            ctx.arc(8, 8, 3.8, 0, math.tau)
+            ctx.set_source_rgb(*rgb)
+            ctx.fill()
+            self._island_orb_img.set_from_pixbuf(self._pixels(orb))
+
+        # 2. Micro-fleet vertical liquid bars
+        if self._island_bars_img is not None:
+            hosts = ((self.report or {}).get("hosts") or [])[:5]
+            n = max(len(hosts), 3)
+            bw, gap = 5, 3
+            w = 10 + n * bw + (n - 1) * gap
+            h = 18
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            ctx = cairo.Context(surf)
+            # Subtle 1px divider on the left
+            div_rgb = (0.15, 0.13, 0.11, 0.14) if self.is_light_theme else (0.95, 0.94, 0.91, 0.16)
+            ctx.set_source_rgba(*div_rgb)
+            ctx.rectangle(1, 2, 1, 14)
+            ctx.fill()
+            track = (0.15, 0.13, 0.11, 0.10) if self.is_light_theme else (1.0, 1.0, 1.0, 0.12)
+            for i in range(n):
+                x = 8 + i * (bw + gap)
+                _rounded_rect(ctx, x, 1.5, bw, 15, 2.2)
+                ctx.set_source_rgba(*track)
+                ctx.fill()
+                if i < len(hosts):
+                    st = self._signal(hosts[i])
+                    ratio = 0.88 if st == 1 else 0.64 if st == 2 else 0.40 if st == 3 else 0.24
+                    col = ((0.851, 0.122, 0.216) if st == 3 else (0.918, 0.420, 0.090) if st == 2 else
+                           (0.165, 0.682, 0.357) if st == 1 else (0.55, 0.53, 0.50))
+                    fh = max(3.5, 13.5 * ratio)
+                    _rounded_rect(ctx, x + 0.6, 16.0 - fh, bw - 1.2, fh, 1.8)
+                    ctx.set_source_rgb(*col)
+                    ctx.fill()
+            self._island_bars_img.set_from_pixbuf(self._pixels(surf))
+
+    def _draw_tubes_overlay(self, hosts: list, current) -> None:
+        if self._tubes_img is None:
+            return
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 356, 116)
+        ctx = cairo.Context(surf)
+        # Recessed frosted glass stage matching macOS / Windows
+        _rounded_rect(ctx, 16, 4, 324, 108, 14)
+        if self.is_light_theme:
+            ctx.set_source_rgba(1.0, 1.0, 1.0, 0.58)
+            ctx.fill_preserve()
+            ctx.set_source_rgba(0.15, 0.13, 0.11, 0.09)
+        else:
+            ctx.set_source_rgba(0.95, 0.94, 0.91, 0.055)
+            ctx.fill_preserve()
+            ctx.set_source_rgba(0.95, 0.94, 0.91, 0.095)
+        ctx.set_line_width(0.8)
+        ctx.stroke()
+
+        if not hosts:
+            self._tubes_img.set_from_pixbuf(self._pixels(surf))
+            return
+
+        n = len(hosts)
+        inner_left, inner_w = 24.0, 308.0
+        col_w = inner_w / n
+        tube_w = min(40.0, max(26.0, col_w - 14.0))
+        tube_h = 56.0
+        for i, host in enumerate(hosts):
+            active = host is current
+            st = self._signal(host)
+            col = ((0.851, 0.122, 0.216) if st == 3 else (0.918, 0.420, 0.090) if st == 2 else
+                   (0.165, 0.682, 0.357) if st == 1 else (0.55, 0.53, 0.50))
+            ratio = 0.86 if st == 1 else 0.60 if st == 2 else 0.34 if st == 3 else 0.18
+            cx = inner_left + col_w * (i + 0.5)
+            tx = round(cx - tube_w / 2.0)
+            ty = 24.0 if active else 26.0
+
+            # Metric label above tube
+            took = host.get("elapsed_ms") or 0
+            metric = "离线" if not host.get("reachable") else "异常" if st == 3 else (
+                f"{took} ms" if took < 1000 else f"{took/1000:.1f} s")
+            ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL,
+                                 cairo.FONT_WEIGHT_BOLD if active else cairo.FONT_WEIGHT_NORMAL)
+            ctx.set_font_size(9.8)
+            ext = ctx.text_extents(metric)
+            ink = ((0.15, 0.13, 0.11, 0.92 if active else 0.62) if self.is_light_theme
+                   else (0.95, 0.94, 0.91, 0.94 if active else 0.62))
+            ctx.set_source_rgba(*ink)
+            ctx.move_to(cx - ext.width / 2.0, 19.0)
+            ctx.show_text(metric)
+
+            # Fill-only ghost depth card behind selected tube
+            if active:
+                _rounded_rect(ctx, tx + 4.5, ty + 2.0, tube_w, tube_h - 4.0, 10.0)
+                ctx.set_source_rgba(*col, 0.18 if self.is_light_theme else 0.22)
+                ctx.fill()
+
+            # Frosted glass vessel
+            ctx.save()
+            _rounded_rect(ctx, tx, ty, tube_w, tube_h, 10.0)
+            ctx.set_source_rgba(1.0, 1.0, 1.0, 0.78) if self.is_light_theme else ctx.set_source_rgba(0.0, 0.0, 0.0, 0.34)
+            ctx.fill_preserve()
+            ctx.clip()
+
+            # Diagonal subtle cavity hatch
+            ctx.set_source_rgba(0.15, 0.13, 0.11, 0.05) if self.is_light_theme else ctx.set_source_rgba(1.0, 1.0, 1.0, 0.055)
+            ctx.set_line_width(0.75)
+            hx = -tube_h
+            while hx < tube_w + tube_h:
+                ctx.move_to(tx + hx, ty + tube_h)
+                ctx.line_to(tx + hx + tube_h, ty)
+                hx += 6.5
+            ctx.stroke()
+
+            # Liquid column with smooth curved wave meniscus
+            fill_h = max(9.0, (tube_h - 6.0) * ratio)
+            top_y = ty + tube_h - 2.5 - fill_h
+            ctx.move_to(tx + 2.5, ty + tube_h - 2.5)
+            steps = 14
+            for s_i in range(steps + 1):
+                u = s_i / steps
+                px = tx + 2.5 + u * (tube_w - 5.0)
+                wy = top_y + (1.4 if active else 0.8) * math.sin(u * math.pi * 2.0 + i * 1.1)
+                ctx.line_to(px, wy)
+            ctx.line_to(tx + tube_w - 2.5, ty + tube_h - 2.5)
+            ctx.close_path()
+            lg = cairo.LinearGradient(0, top_y, 0, ty + tube_h)
+            lg.add_color_stop_rgba(0, *col, 0.94 if active else 0.76)
+            lg.add_color_stop_rgba(1, *col, 0.68 if active else 0.48)
+            ctx.set_source(lg)
+            ctx.fill()
+
+            # Bright top meniscus rim
+            for s_i in range(steps + 1):
+                u = s_i / steps
+                px = tx + 2.5 + u * (tube_w - 5.0)
+                wy = top_y + (1.4 if active else 0.8) * math.sin(u * math.pi * 2.0 + i * 1.1)
+                (ctx.move_to if s_i == 0 else ctx.line_to)(px, wy)
+            ctx.set_source_rgba(1.0, 1.0, 1.0, 0.65 if self.is_light_theme else 0.40)
+            ctx.set_line_width(1.0)
+            ctx.stroke()
+            ctx.restore()
+
+            # Vessel border
+            _rounded_rect(ctx, tx, ty, tube_w, tube_h, 10.0)
+            if active:
+                ctx.set_source_rgba(0.255, 0.486, 0.867, 0.88)
+                ctx.set_line_width(1.25)
+            else:
+                ctx.set_source_rgba(0.15, 0.13, 0.11, 0.11) if self.is_light_theme else ctx.set_source_rgba(0.95, 0.94, 0.91, 0.12)
+                ctx.set_line_width(0.7)
+            ctx.stroke()
+
+            # Device name below tube
+            name = str(host.get("name") or "")
+            if len(name) > 7:
+                name = name[:6] + "…"
+            ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL,
+                                 cairo.FONT_WEIGHT_BOLD if active else cairo.FONT_WEIGHT_NORMAL)
+            ctx.set_font_size(10.0)
+            ne = ctx.text_extents(name)
+            ctx.set_source_rgba(*ink)
+            ctx.move_to(cx - ne.width / 2.0, 99.0)
+            ctx.show_text(name)
+
+        self._tubes_img.set_from_pixbuf(self._pixels(surf))
 
     @staticmethod
     def _pixels(canvas):
@@ -1379,15 +1736,68 @@ class LinuxWardWindow(Gtk.Window):
                           2 * (event.y_root - y - offset[1]) / max(image.get_allocated_height(), 1) - 1)
         return False
 
+    def _cancel_hover_timers(self) -> None:
+        if self._hover_open_id is not None:
+            GLib.source_remove(self._hover_open_id)
+            self._hover_open_id = None
+        if self._hover_close_id is not None:
+            GLib.source_remove(self._hover_close_id)
+            self._hover_close_id = None
+
+    def _enter_window(self, _widget, event) -> bool:
+        if __name__ == "ward_smoke" or self.preview:
+            return False
+        if self._hover_close_id is not None:
+            GLib.source_remove(self._hover_close_id)
+            self._hover_close_id = None
+        if self.is_pet_mode and self._hover_open_id is None and not self._drag_pressed:
+            def open_island():
+                self._hover_open_id = None
+                if self.is_pet_mode and not self._drag_pressed:
+                    self._hover_expanded = True
+                    self.toggle_mode()
+                return False
+            self._hover_open_id = GLib.timeout_add(160, open_island)
+        return False
+
     def _leave_window(self, _widget, event) -> bool:
         if event.detail != Gdk.NotifyType.INFERIOR:
             self._aim(0, 0)
+            if self._hover_open_id is not None:
+                GLib.source_remove(self._hover_open_id)
+                self._hover_open_id = None
+            if (
+                __name__ != "ward_smoke"
+                and self._hover_expanded
+                and not self.is_pet_mode
+                and not self._repair_proc
+                and self.active_tab == 0
+                and not self._looks_open
+                and not self._history_open
+                and self._hover_close_id is None
+            ):
+                def fold_island():
+                    self._hover_close_id = None
+                    if (
+                        self._hover_expanded
+                        and not self.is_pet_mode
+                        and not self._repair_proc
+                        and self.active_tab == 0
+                        and not self._looks_open
+                        and not self._history_open
+                    ):
+                        self._hover_expanded = False
+                        self.toggle_mode()
+                    return False
+                self._hover_close_id = GLib.timeout_add(360, fold_island)
         return False
 
     def _refresh_mascot_image(self) -> None:
         mood = self.current_mood()
         if self._pet_img is not None:
-            pb = render_mascot_pixbuf(118, mood, self.anim_phase, self.is_petted, self.is_blinking, self._gaze, self.poses)
+            island_actor = 4 if self.header_actor == 4 else 0
+            pb = render_mascot_pixbuf(50, mood, self.anim_phase, self.is_petted, self.is_blinking,
+                                      self._gaze, self.poses, island_actor, compact=True)
             self._pet_img.set_from_pixbuf(pb)
         if self._header_img is not None:
             pb = render_mascot_pixbuf(24, mood, self.anim_phase, self.is_petted, self.is_blinking,
@@ -1868,16 +2278,21 @@ class LinuxWardWindow(Gtk.Window):
         row.pack_start(device, False, False, 0)
         name = Gtk.Label(label=host["name"], xalign=0.)
         name.set_ellipsize(Pango.EllipsizeMode.END)
-        name.set_max_width_chars(13)
+        name.set_max_width_chars(12)
         name.get_style_context().add_class("tide-ink" if picked else "tide-note")
         row.pack_start(name, False, False, 0)
         badge = Gtk.Label(label=access)
-        badge.get_style_context().add_class("tide-low")
+        badge.set_valign(Gtk.Align.CENTER)
+        badge.get_style_context().add_class("tide-role-pill")
         row.pack_start(badge, False, False, 0)
         signal = Gtk.Label(label=status)
+        signal.set_valign(Gtk.Align.CENTER)
         signal.set_margin_end(10)
-        signal.get_style_context().add_class("tide-alert" if value == 3 else "tide-warn" if value == 2 else
-                                             "tide-ok" if picked and value == 1 else "tide-note")
+        signal.get_style_context().add_class("tide-state-pill")
+        signal.get_style_context().add_class(
+            "tide-state-alert" if value == 3 else "tide-state-warn" if value == 2 else
+            "tide-state-ok" if value == 1 else "tide-state-muted"
+        )
         row.pack_end(signal, False, False, 0)
         time_label = Gtk.Label(label=delay, xalign=1.)
         time_label.get_style_context().add_class("tide-low")
@@ -1910,16 +2325,42 @@ class LinuxWardWindow(Gtk.Window):
         sc_shell.add_class(f"sea-{self.header_actor}")
         (sc_shell.add_class if self.is_light_theme else sc_shell.remove_class)("cindy-light")
         self._avatar_key.set_tooltip_text(ACTORS[self.header_actor] + " · 外观")
-        self._card_sub.set_text(f"{len(hosts)} 台设备 · {self.last_updated_text}" if complete else
+        if self._brand_dot_img is not None:
+            dot_rgb = (0.851, 0.122, 0.216) if alert else (0.918, 0.420, 0.090) if self.current_mood() == "warn" else (0.165, 0.682, 0.357)
+            dot_s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 6, 6)
+            dc = cairo.Context(dot_s)
+            dc.arc(3, 3, 2.3, 0, math.tau)
+            dc.set_source_rgb(*dot_rgb)
+            dc.fill()
+            self._brand_dot_img.set_from_pixbuf(self._pixels(dot_s))
+        self._card_sub.set_text(f"{len(hosts)} 台已登记 · {self.last_updated_text}" if complete else
                                 f"{len(hosts)} 台已返回" if hosts else "正在读取本机状态…" if self.is_refreshing else "请重新连接")
-        self._headline.set_text("正在连接" if self.is_refreshing else "检查未完成" if not complete else
-                                f"{len(hosts)-passed} 台需处理" if alert else "全部正常")
+        if complete and self._hero_ratio is not None:
+            self._hero_ratio.set_text(f"{passed}/{len(hosts)}")
+            self._hero_ratio.show()
+            self._headline.set_text(f"{len(hosts)-passed} 台需处理" if alert else "全部正常")
+            hs = self._headline.get_style_context()
+            hs.remove_class("tide-headline")
+            hs.remove_class("tide-alert")
+            hs.remove_class("tide-ok")
+            hs.add_class("tide-alert" if alert else "tide-ok")
+        else:
+            if self._hero_ratio is not None:
+                self._hero_ratio.set_text("")
+                self._hero_ratio.hide()
+            self._headline.set_text("正在连接" if self.is_refreshing else "检查未完成")
+            hs = self._headline.get_style_context()
+            hs.remove_class("tide-alert")
+            hs.remove_class("tide-ok")
+            hs.add_class("tide-headline")
         self._coast._optic.coast(bytes(map(self._signal, hosts)), hosts.index(current) if current else -1, tint)
+        self._draw_tubes_overlay(hosts, current)
         self._coast.set_tooltip_text(f"{passed} / {len(hosts)} 台检查通过 · 点选设备" if complete else "等待结果")
         self._coast.set_sensitive(bool(hosts) and not busy)
         self._dock_connect.set_sensitive(not self.is_refreshing and not busy)
-        for key in (self._dock_looks, self._avatar_key, self._settings, self._add):
-            key.set_sensitive(not busy)
+        for key in (self._dock_looks, self._avatar_key, self._settings, self._add, self._header_theme_btn):
+            if key is not None:
+                key.set_sensitive(not busy)
         self._dock_repair.set_sensitive(can_repair)
         self._dock_repair.set_tooltip_text("预检并修复选中的设备" if can_repair else
                                             "离线、只读或需人工检查的设备不可自动修复" if alert else "当前无需修复")
@@ -1927,7 +2368,9 @@ class LinuxWardWindow(Gtk.Window):
         cta_bg = 0x1f1e1c if self.is_light_theme else 0xf2efe9
         bare_tint = 0x26221c if self.is_light_theme else 0xf2efe9
         self._dock_connect._optic.set(1 if lead else 2, cta_bg if lead else bare_tint)
-        self._dock_repair._optic.set(3 if can_repair else 2, 0xd91f37 if can_repair else bare_tint)
+        self._dock_repair._optic.set(1 if can_repair else 2, cta_bg if can_repair else bare_tint)
+        if self._repair_muted_bg is not None:
+            self._repair_muted_bg.set_visible(not can_repair)
 
         if self._prior_report is not self.report or len(self._devices.get_children()) != len(hosts):
             self._prior_report = self.report
@@ -1992,21 +2435,27 @@ class LinuxWardWindow(Gtk.Window):
 
         if self.is_pet_mode:
             if self._bubble_lbl is not None:
+                sc_b = self._bubble_lbl.get_style_context()
+                (sc_b.add_class if self.is_light_theme else sc_b.remove_class)("cindy-light")
                 if self.pet_bubble:
                     self._bubble_lbl.set_text(self.pet_bubble)
                     self._bubble_lbl.show()
                 else:
                     self._bubble_lbl.hide()
             if self._pill_btn is not None:
-                dot = "●"
-                self._pill_btn.set_label(f"{dot} {badge} ▾")
-                sc = self._pill_btn.get_style_context()
+                self._pill_btn.set_label(badge)
+            if self._island_pill is not None:
+                sc = self._island_pill.get_style_context()
+                (sc.add_class if self.is_light_theme else sc.remove_class)("cindy-light")
                 sc.remove_class("wnk-pill-warn")
                 sc.remove_class("wnk-pill-alert")
                 if mood == "warn":
                     sc.add_class("wnk-pill-warn")
                 elif mood == "alert":
                     sc.add_class("wnk-pill-alert")
+            if self._island_paws is not None:
+                self._island_paws.show()
+            self._draw_island_decor(mood)
             self._refresh_mascot_image()
             return
 

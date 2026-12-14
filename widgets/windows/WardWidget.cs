@@ -138,7 +138,9 @@ namespace WorkstationNetKit
         private bool _isLightTheme = false;
         private bool _isWindowVisible = true;
         private bool _openedByHover = false;
+        private bool _hoverFromIsland = false;
         private DispatcherTimer _hoverOpenTimer;
+        private DispatcherTimer _islandHoverTimer;
         private DispatcherTimer _hoverCloseTimer;
         private bool _isRefreshing = false;
         private int _probeGeneration;
@@ -192,8 +194,13 @@ namespace WorkstationNetKit
         private Border _bubbleBorder;
         private TextBlock _bubbleText;
         private Ellipse _pillDot;
+        private Ellipse _pillHalo;
         private TextBlock _pillText;
+        private TextBlock _pillChevron;
         private Border _pillVisual;
+        private StackPanel _islandBars;
+        private StackPanel _islandPaws;
+        private Button _islandRefBtn;
         private Canvas _headerMascotCanvas;
         private StackPanel _setupPanel;
 
@@ -478,6 +485,7 @@ namespace WorkstationNetKit
                 _hoverOpenTimer.Stop();
                 if (_trayIcon == null || !_trayIcon.Visible || _isWindowVisible) return;
                 _openedByHover = true;
+                _hoverFromIsland = false;
                 if (_isPetMode) { _isPetMode = false; BuildContent(); }
                 ApplyModeLayout(true);
                 Show();
@@ -486,12 +494,58 @@ namespace WorkstationNetKit
                 _animTimer.IsEnabled = SystemParameters.ClientAreaAnimation;
                 ReschedulePoll();
             };
+            _islandHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+            _islandHoverTimer.Tick += delegate
+            {
+                _islandHoverTimer.Stop();
+                if (_trayIcon == null || !_trayIcon.Visible) return;
+                if (_isPetMode && _isWindowVisible && IsMouseOver && Mouse.LeftButton != MouseButtonState.Pressed)
+                {
+                    _openedByHover = true;
+                    _hoverFromIsland = true;
+                    _isPetMode = false;
+                    BuildContent();
+                    ApplyModeLayout(false);
+                    if ((DateTime.Now - _lastSuccess).TotalSeconds > 10) TriggerRefresh();
+                }
+            };
             _hoverCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(360) };
             _hoverCloseTimer.Tick += delegate
             {
                 _hoverCloseTimer.Stop();
-                if (_openedByHover && !IsMouseOver && _repair == null && !_showSettings && !_showLooks)
-                    HideToTray();
+                if (_openedByHover && !IsMouseOver && _repair == null && !_showSettings && !_showLooks && !_showHistory)
+                {
+                    if (_hoverFromIsland)
+                    {
+                        _openedByHover = false;
+                        _hoverFromIsland = false;
+                        _isPetMode = true;
+                        BuildContent();
+                        ApplyModeLayout(false);
+                    }
+                    else
+                    {
+                        HideToTray();
+                    }
+                }
+            };
+            MouseEnter += delegate
+            {
+                if (_hoverCloseTimer != null) _hoverCloseTimer.Stop();
+                if (_trayIcon != null && _trayIcon.Visible && _isPetMode && _islandHoverTimer != null)
+                {
+                    _islandHoverTimer.Stop();
+                    _islandHoverTimer.Start();
+                }
+            };
+            MouseLeave += delegate
+            {
+                if (_islandHoverTimer != null) _islandHoverTimer.Stop();
+                if (_openedByHover && _hoverCloseTimer != null)
+                {
+                    _hoverCloseTimer.Stop();
+                    _hoverCloseTimer.Start();
+                }
             };
 
             _trayIcon = new Forms.NotifyIcon();
@@ -565,91 +619,146 @@ namespace WorkstationNetKit
             _rootGrid.Children.Clear();
             if (_isPetMode)
             {
-                StackPanel sp = new StackPanel();
-                sp.Orientation = Orientation.Vertical;
-                sp.HorizontalAlignment = HorizontalAlignment.Center;
-                sp.VerticalAlignment = VerticalAlignment.Bottom;
-                sp.Margin = new Thickness(6);
+                // Cindy Dynamic Island (264 x 106) with petite mascot perched on top-right shoulder + resting paws
+                Canvas islandRoot = new Canvas { Width = 264, Height = 106, Background = System.Windows.Media.Brushes.Transparent };
 
-                _bubbleBorder = new Border();
-                _bubbleBorder.CornerRadius = new CornerRadius(12);
-                _bubbleBorder.Padding = new Thickness(10, 5, 10, 5);
-                _bubbleBorder.Margin = new Thickness(0, 0, 0, 4);
-                _bubbleBorder.Background = new SolidColorBrush(WpfColor.FromArgb(242, 35, 34, 32));
-                _bubbleBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(36, 242, 239, 233));
-                _bubbleBorder.BorderThickness = new Thickness(1);
-                _bubbleBorder.Visibility = Visibility.Hidden;
-                _bubbleText = new TextBlock();
-                _bubbleText.FontSize = 11;
-                _bubbleText.Foreground = new SolidColorBrush(WpfColor.FromRgb(242, 239, 233));
-                _bubbleText.TextAlignment = TextAlignment.Center;
-                _bubbleText.TextWrapping = TextWrapping.Wrap;
-                _bubbleBorder.Child = _bubbleText;
-                sp.Children.Add(_bubbleBorder);
-
+                // Layer 1 (Back): Corner-perched mini mascot peeking over top-right shoulder
                 _petCanvas = new Canvas();
-                _petCanvas.Width = 116;
-                _petCanvas.Height = 116;
+                _petCanvas.Width = 50;
+                _petCanvas.Height = 50;
                 _petCanvas.Background = System.Windows.Media.Brushes.Transparent;
                 _petCanvas.Cursor = Cursors.Hand;
-                _petCanvas.ToolTip = "点击展开巡线台 · 拖动移动 · 空格打招呼";
+                _petCanvas.ToolTip = "悬停展开灵动岛 · 点击固定巡线台 · 拖动移动";
                 AttachPetDragOrClick(_petCanvas);
-                sp.Children.Add(_petCanvas);
+                Canvas.SetLeft(_petCanvas, 194);
+                Canvas.SetTop(_petCanvas, 0);
+                islandRoot.Children.Add(_petCanvas);
 
-                StackPanel bar = new StackPanel();
-                bar.Orientation = Orientation.Horizontal;
-                bar.HorizontalAlignment = HorizontalAlignment.Center;
-                bar.Margin = new Thickness(0, 4, 0, 0);
+                // Layer 2 (Middle): Sleek 236x42 Cindy Dynamic Island Capsule
+                _pillVisual = new Border();
+                _pillVisual.Width = 236;
+                _pillVisual.Height = 42;
+                _pillVisual.CornerRadius = new CornerRadius(21);
+                _pillVisual.BorderThickness = new Thickness(0.9);
+                _pillVisual.Cursor = Cursors.Hand;
+                _pillVisual.Effect = new System.Windows.Media.Effects.DropShadowEffect {
+                    Color = Colors.Black, BlurRadius = 14, ShadowDepth = 4, Direction = 270, Opacity = 0.34
+                };
 
-                // Real WPF Button so clicks NEVER get swallowed by DragMove()
+                Grid pillGrid = new Grid();
+                // Soft diffused contact shadow cast by perched mascot on top-right rim
+                Ellipse rimShadow = new Ellipse {
+                    Width = 32, Height = 5, IsHitTestVisible = false,
+                    Fill = new SolidColorBrush(WpfColor.FromArgb(46, 0, 0, 0)),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 1, 16, 0)
+                };
+                pillGrid.Children.Add(rimShadow);
+
+                DockPanel pillRow = new DockPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+
+                // Right cluster: chevron + refresh micro-button + micro fleet bars + divider
+                StackPanel rightCluster = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(rightCluster, Dock.Right);
+
+                Border div = new Border { Width = 1, Height = 14, Margin = new Thickness(6, 0, 7, 0), Background = new SolidColorBrush(WpfColor.FromArgb(38, 242, 239, 233)) };
+                rightCluster.Children.Add(div);
+
+                _islandBars = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                rightCluster.Children.Add(_islandBars);
+
+                _islandRefBtn = MakeSmallRoundBtn("↻", "立即刷新");
+                _islandRefBtn.Width = 22;
+                _islandRefBtn.Height = 22;
+                _islandRefBtn.FontSize = 11.5;
+                _islandRefBtn.Margin = new Thickness(5, 0, 2, 0);
+                _islandRefBtn.BorderThickness = new Thickness(0);
+                _islandRefBtn.Background = System.Windows.Media.Brushes.Transparent;
+                RegisterRefreshControl(_islandRefBtn);
+                _islandRefBtn.Click += delegate { TriggerRefresh(); TriggerDoctorRefresh(); };
+                rightCluster.Children.Add(_islandRefBtn);
+
+                _pillChevron = new TextBlock {
+                    Text = "▾", FontSize = 11.5, FontWeight = FontWeights.Bold,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 1, 0),
+                    IsHitTestVisible = false
+                };
+                rightCluster.Children.Add(_pillChevron);
+                pillRow.Children.Add(rightCluster);
+
+                // Left clickable status trigger (pins open when clicked)
                 Button pillBtn = ResponsiveButton();
                 pillBtn.Background = System.Windows.Media.Brushes.Transparent;
                 pillBtn.BorderThickness = new Thickness(0);
                 pillBtn.Padding = new Thickness(0);
                 pillBtn.Cursor = Cursors.Hand;
-                pillBtn.ToolTip = "打开巡线台";
+                pillBtn.HorizontalContentAlignment = HorizontalAlignment.Left;
+                pillBtn.ToolTip = "鼠标放上展开，点击固定巡线台";
                 AutomationProperties.SetName(pillBtn, "打开巡线台，连接设备或修复");
-                pillBtn.Click += delegate { ToggleMode(); };
+                pillBtn.Click += delegate {
+                    _openedByHover = false;
+                    _hoverFromIsland = false;
+                    ToggleMode();
+                };
 
-                _pillVisual = new Border();
-                _pillVisual.CornerRadius = new CornerRadius(14);
-                _pillVisual.Padding = new Thickness(10, 4, 10, 4);
-                _pillVisual.Background = new SolidColorBrush(WpfColor.FromArgb(242, 35, 34, 32));
-                _pillVisual.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(42, 242, 239, 233));
-                _pillVisual.BorderThickness = new Thickness(1);
+                StackPanel leftCluster = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                Grid orbBox = new Grid { Width = 15, Height = 15, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+                _pillHalo = new Ellipse { Width = 15, Height = 15, Opacity = 0.25 };
+                _pillDot = new Ellipse { Width = 7.5, Height = 7.5 };
+                orbBox.Children.Add(_pillHalo);
+                orbBox.Children.Add(_pillDot);
+                leftCluster.Children.Add(orbBox);
 
-                StackPanel pillInner = new StackPanel();
-                pillInner.Orientation = Orientation.Horizontal;
-                _pillDot = new Ellipse();
-                _pillDot.Width = 7;
-                _pillDot.Height = 7;
-                _pillDot.Margin = new Thickness(0, 0, 6, 0);
-                _pillDot.VerticalAlignment = VerticalAlignment.Center;
-                _pillText = new TextBlock();
-                _pillText.FontSize = 11;
-                _pillText.FontWeight = FontWeights.Medium;
-                _pillText.Foreground = new SolidColorBrush(WpfColor.FromRgb(242, 239, 233));
-                _pillText.FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable, Segoe UI, Microsoft YaHei UI");
-                TextBlock chevron = new TextBlock();
-                chevron.Text = " ›";
-                chevron.FontSize = 11;
-                chevron.FontWeight = FontWeights.Bold;
-                chevron.Foreground = new SolidColorBrush(WpfColor.FromRgb(247, 1, 33));
-                pillInner.Children.Add(_pillDot);
-                pillInner.Children.Add(_pillText);
-                pillInner.Children.Add(chevron);
-                _pillVisual.Child = pillInner;
-                pillBtn.Content = _pillVisual;
-                bar.Children.Add(pillBtn);
+                _pillText = new TextBlock {
+                    FontSize = 12, FontWeight = FontWeights.Medium,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 104,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable, Segoe UI, Microsoft YaHei UI")
+                };
+                leftCluster.Children.Add(_pillText);
+                pillBtn.Content = leftCluster;
+                pillRow.Children.Add(pillBtn);
 
-                Button btnRef = MakeSmallRoundBtn("↻", "立即刷新");
-                RegisterRefreshControl(btnRef);
-                btnRef.Margin = new Thickness(5, 0, 0, 0);
-                btnRef.Click += delegate { TriggerRefresh(); TriggerDoctorRefresh(); };
-                bar.Children.Add(btnRef);
+                pillGrid.Children.Add(pillRow);
+                _pillVisual.Child = pillGrid;
+                Canvas.SetLeft(_pillVisual, 14);
+                Canvas.SetTop(_pillVisual, 36);
+                islandRoot.Children.Add(_pillVisual);
 
-                sp.Children.Add(bar);
-                _rootGrid.Children.Add(sp);
+                // Layer 3 (Front): Tiny resting paws gripping the top-right rim (shown for cat looks)
+                _islandPaws = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false };
+                WpfColor pawFur = WpfColor.FromRgb(247, 244, 236);
+                WpfColor pawInk = WpfColor.FromArgb(185, 38, 34, 28);
+                for (int i = 0; i < 2; i++) {
+                    Border paw = new Border {
+                        Width = 9.5, Height = 5.5, CornerRadius = new CornerRadius(3),
+                        Background = new SolidColorBrush(pawFur),
+                        BorderBrush = new SolidColorBrush(pawInk),
+                        BorderThickness = new Thickness(0.75),
+                        Margin = new Thickness(i == 0 ? 0 : 10, 0, 0, 0)
+                    };
+                    _islandPaws.Children.Add(paw);
+                }
+                Canvas.SetLeft(_islandPaws, 205);
+                Canvas.SetTop(_islandPaws, 34);
+                islandRoot.Children.Add(_islandPaws);
+
+                // Layer 4 (Below Island): Optional gentle speech toast when petted
+                _bubbleBorder = new Border {
+                    CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4, 10, 4),
+                    BorderThickness = new Thickness(0.75), Visibility = Visibility.Hidden, MaxWidth = 232
+                };
+                _bubbleText = new TextBlock {
+                    FontSize = 10.5, FontWeight = FontWeights.Medium, TextAlignment = TextAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                _bubbleBorder.Child = _bubbleText;
+                Canvas.SetLeft(_bubbleBorder, 16);
+                Canvas.SetTop(_bubbleBorder, 80);
+                islandRoot.Children.Add(_bubbleBorder);
+
+                _rootGrid.Children.Add(islandRoot);
             }
             else
             {
@@ -867,28 +976,39 @@ namespace WorkstationNetKit
         private void ApplyModeLayout(bool initial)
         {
             Rect wa = SystemParameters.WorkArea;
-            double newW = _isPetMode ? 214 : CardWidth;
-            double newH = _isPetMode ? 226 : PanelHeight();
+            double newW = _isPetMode ? 264 : CardWidth;
+            double newH = _isPetMode ? 106 : PanelHeight();
             if (!initial)
             {
-                double rightEdge = Left + Width;
-                double bottomEdge = Top + Height;
+                // Anchor symmetrically to top-center so Dynamic Island unfolds straight down and folds back cleanly.
+                double midX = Left + Width / 2.0;
+                double topEdge = Top;
                 Width = newW;
                 Height = newH;
-                Left = Math.Max(wa.Left + 8, Math.Min(wa.Right - newW - 12, rightEdge - newW));
-                Top = Math.Max(wa.Top + 8, Math.Min(wa.Bottom - newH - 12, bottomEdge - newH));
+                Left = Math.Max(wa.Left + 8, Math.Min(wa.Right - newW - 8, Math.Round(midX - newW / 2.0)));
+                Top = Math.Max(wa.Top + 4, Math.Min(wa.Bottom - newH - 8, topEdge));
             }
             else
             {
                 Width = newW;
                 Height = newH;
-                Left = Program.Preview ? wa.Left + 18 : wa.Right - newW - 18;
-                Top = wa.Bottom - newH - 18;
+                if (_isPetMode)
+                {
+                    Left = Program.Preview ? wa.Left + 18 : Math.Round(wa.Left + (wa.Width - newW) / 2.0);
+                    Top = wa.Top + 6;
+                }
+                else
+                {
+                    Left = Program.Preview ? wa.Left + 18 : wa.Right - newW - 14;
+                    Top = wa.Bottom - newH - 12;
+                }
             }
         }
 
         private void OpenCat()
         {
+            _openedByHover = false;
+            _hoverFromIsland = false;
             if (_isPetMode) ToggleMode();
             else PetMascot();
         }
@@ -916,7 +1036,9 @@ namespace WorkstationNetKit
         private void HideToTray()
         {
             _openedByHover = false;
+            _hoverFromIsland = false;
             if (_hoverOpenTimer != null) _hoverOpenTimer.Stop();
+            if (_islandHoverTimer != null) _islandHoverTimer.Stop();
             if (_hoverCloseTimer != null) _hoverCloseTimer.Stop();
             CancelRepair();
             CloseInside();
@@ -1030,7 +1152,24 @@ namespace WorkstationNetKit
         {
             if (_isPetMode && _petCanvas != null)
             {
-                DrawMascot(_petCanvas, 116);
+                if (_poses[0] != null)
+                {
+                    _petCanvas.Children.Clear();
+                    _petCanvas.RenderTransform = _float;
+                    var old = _portrait.Parent as Canvas;
+                    if (old != null) old.Children.Remove(_portrait);
+                    Pose();
+                    _portrait.Width = _portrait.Height = 48;
+                    _portrait.Clip = new EllipseGeometry(new WpfPoint(24, 24), 22, 22);
+                    Canvas.SetLeft(_portrait, 1);
+                    Canvas.SetTop(_portrait, 1);
+                    _petCanvas.Children.Add(_portrait);
+                    DrawBadge(_petCanvas, CurrentMood(), 0.50, WpfColor.FromRgb(255, 138, 112));
+                }
+                else
+                {
+                    DrawMascot(_petCanvas, 50);
+                }
             }
             else if (!_isPetMode && _headerMascotCanvas != null)
             {
@@ -1040,6 +1179,7 @@ namespace WorkstationNetKit
                         var old = _portrait.Parent as Canvas;
                         if (old != null) old.Children.Remove(_portrait);
                         _portrait.Width = _portrait.Height = 22;
+                        _portrait.Clip = new EllipseGeometry(new WpfPoint(11, 11), 11, 11);
                         Canvas.SetLeft(_portrait,0);
                         Canvas.SetTop(_portrait,0);
                         _headerMascotCanvas.Children.Add(_portrait);
@@ -1725,15 +1865,80 @@ namespace WorkstationNetKit
 
             if (_isPetMode)
             {
-                if (_pillDot != null) _pillDot.Fill = new SolidColorBrush(MoodWpfColor(mood));
-                if (_pillText != null) _pillText.Text = (Program.Preview ? "试用 · " : "") + badge;
+                WpfColor mc = MoodWpfColor(mood);
+                if (_pillDot != null) _pillDot.Fill = new SolidColorBrush(mc);
+                if (_pillHalo != null) _pillHalo.Fill = new SolidColorBrush(mc);
+                if (_pillText != null)
+                {
+                    _pillText.Text = (Program.Preview ? "试用 · " : "") + badge;
+                    _pillText.Foreground = InkBrush();
+                }
+                if (_pillChevron != null)
+                {
+                    _pillChevron.Foreground = mood == "alert" ? Crimson : MutedBrush();
+                }
+                if (_islandRefBtn != null)
+                {
+                    _islandRefBtn.Foreground = MutedBrush();
+                }
+                if (_islandPaws != null)
+                {
+                    _islandPaws.Visibility = Visibility.Visible;
+                }
                 if (_pillVisual != null)
                 {
-                    WpfColor mc = MoodWpfColor(mood);
-                    _pillVisual.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(165, mc.R, mc.G, mc.B));
+                    if (_isLightTheme)
+                    {
+                        _pillVisual.Background = new LinearGradientBrush(
+                            WpfColor.FromRgb(250, 248, 243), WpfColor.FromRgb(236, 233, 226), 90);
+                        _pillVisual.BorderBrush = mood == "alert"
+                            ? new SolidColorBrush(WpfColor.FromArgb(180, mc.R, mc.G, mc.B))
+                            : new SolidColorBrush(WpfColor.FromArgb(32, 38, 34, 28));
+                    }
+                    else
+                    {
+                        _pillVisual.Background = new LinearGradientBrush(
+                            WpfColor.FromRgb(38, 36, 34), WpfColor.FromRgb(25, 24, 23), 90);
+                        _pillVisual.BorderBrush = mood == "alert"
+                            ? new SolidColorBrush(WpfColor.FromArgb(185, mc.R, mc.G, mc.B))
+                            : new SolidColorBrush(WpfColor.FromArgb(42, 242, 239, 233));
+                    }
+                }
+                if (_islandBars != null)
+                {
+                    _islandBars.Children.Clear();
+                    var trackBrush = _isLightTheme ? new SolidColorBrush(WpfColor.FromArgb(24, 38, 34, 28)) : new SolidColorBrush(WpfColor.FromArgb(30, 242, 239, 233));
+                    var list = _snapshot != null ? _snapshot.Hosts : null;
+                    int count = list != null && list.Count > 0 ? Math.Min(5, list.Count) : 3;
+                    for (int i = 0; i < count; i++)
+                    {
+                        double ratio = 0.25;
+                        System.Windows.Media.Brush fill = LowBrush();
+                        if (list != null && i < list.Count)
+                        {
+                            byte st = State(list[i]);
+                            ratio = st == 1 ? 0.90 : st == 2 ? 0.65 : st == 3 ? 0.40 : 0.24;
+                            fill = st == 1 ? PassBrush() : st == 2 ? WarnBrush() : st == 3 ? AlertBrush() : LowBrush();
+                        }
+                        Grid tube = new Grid { Width = 4.5, Height = 15, Margin = new Thickness(i == 0 ? 0 : 2.5, 0, 0, 0) };
+                        tube.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = trackBrush });
+                        tube.Children.Add(new Border {
+                            CornerRadius = new CornerRadius(1.5), Background = fill,
+                            Height = Math.Max(3.5, 14.0 * ratio), VerticalAlignment = VerticalAlignment.Bottom,
+                            Margin = new Thickness(0.5)
+                        });
+                        _islandBars.Children.Add(tube);
+                    }
                 }
                 if (_bubbleBorder != null && _bubbleText != null)
                 {
+                    _bubbleBorder.Background = _isLightTheme
+                        ? new SolidColorBrush(WpfColor.FromArgb(245, 249, 247, 242))
+                        : new SolidColorBrush(WpfColor.FromArgb(245, 34, 33, 31));
+                    _bubbleBorder.BorderBrush = _isLightTheme
+                        ? new SolidColorBrush(WpfColor.FromArgb(30, 38, 34, 28))
+                        : new SolidColorBrush(WpfColor.FromArgb(36, 242, 239, 233));
+                    _bubbleText.Foreground = InkBrush();
                     if (!string.IsNullOrEmpty(_petBubble))
                     {
                         _bubbleText.Text = _petBubble;
