@@ -12,8 +12,8 @@
       ONLY when -RegisterProxyBridgeTask is explicitly passed (requires Administrator).
 
 .EXAMPLE
-  .\bootstrap\setup-windows.ps1 -Name win-desktop -RemoteDesktop sunlogin
-  .\bootstrap\setup-windows.ps1 -Name win-desktop -RegisterProxyBridgeTask
+  .\bootstrap\setup-windows.ps1 -Name studio-pc -RemoteDesktop sunlogin
+  .\bootstrap\setup-windows.ps1 -Name studio-pc -RegisterProxyBridgeTask
 #>
 [CmdletBinding()]
 param(
@@ -92,6 +92,23 @@ if (-not (Test-Path $CfgFile)) {
 & $PyExe (Join-Path $RepoRoot "bin\wnk-render.py") --config $CfgFile --target all --os windows --out $OutDir
 if ($LASTEXITCODE -ne 0) {
     throw "wnk-render.py failed (exit $LASTEXITCODE)"
+}
+
+# The default OpenSSH login directory is the user profile. Keep the helper
+# current without editing PATH, copying the application or replacing an old link.
+$Entry = Join-Path $CfgDir "cli"
+$BinDir = Join-Path $RepoRoot "bin"
+try {
+    if (-not (Test-Path -LiteralPath $Entry)) {
+        New-Item -ItemType Junction -Path $Entry -Target $BinDir | Out-Null
+    }
+    $Installed = Get-Item -LiteralPath $Entry
+    if ($Installed.LinkType -ne "Junction" -or $Installed.Target -notcontains $BinDir) {
+        throw "Existing entry belongs to a different installation."
+    }
+    Write-Host "[OK] Fleet entry: $Entry\wnk.cmd"
+} catch {
+    Write-Warning "Fleet entry unavailable. Check the existing cli directory or junction; nothing was replaced."
 }
 
 # 4. ProxyBridge status & headless task registration

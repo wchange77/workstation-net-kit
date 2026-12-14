@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import ipaddress
 import json
 import os
@@ -414,7 +415,7 @@ def build_plan(cfg: dict, state_dir: str, plat: str | None = None, runner=run_cm
 
 
 def _parse_mac_proxy(txt: str) -> tuple[bool, str, str]:
-    sv = re.search(r"(?m)^Server:\s*(\S*)", txt or "")
+    sv = re.search(r"(?m)^Server:[ \t]*(\S*)", txt or "")
     pt = re.search(r"(?m)^Port:\s*(\d+)", txt or "")
     return "Enabled: Yes" in (txt or ""), (sv.group(1).strip() if sv else ""), (pt.group(1).strip() if pt else "0")
 
@@ -602,14 +603,40 @@ def atomic_write_json(path: str, obj: dict) -> None:
     os.replace(tmp, path)
 
 
-def _do_rollback(state_dir: str, st: dict | None = None, reason: str = "", runner=run_cmd) -> tuple[bool, list[str]]:
+def snapshot_digest(snapshot: dict | list) -> str:
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def _effective(item: dict) -> dict:
+    item = dict(item)
+    if item["kind"] == "mac_sysproxy":
+        # networksetup retains the last address when a proxy is switched off.
+        for prefix in ("web", "sec"):
+            if not item[prefix + "_on"]:
+                item.pop(prefix + "_host")
+                item.pop(prefix + "_port")
+    elif item["kind"] == "win_sysproxy" and item["enable"] is None:
+        item["enable"] = 0  # Windows uses the same off state when the DWORD is absent.
+    return item
+
+
+def _do_rollback(state_dir: str, st: dict | None = None, reason: str = "", runner=run_cmd,
+                 *, checked_snapshot: dict | None = None) -> tuple[bool, list[str]]:
     state_f = os.path.join(state_dir, "fuse.json")
     snap_f = os.path.join(state_dir, "snapshot.json")
     err_f = os.path.join(state_dir, "fuse-error.json")
     st = dict(st or {})
     if reason:
         st["reason"] = reason
-    if not os.path.isfile(snap_f):
+    if checked_snapshot is not None:
+        # An interactive repair must use the exact snapshot checked under tx_lock.
+        errs = restore_snapshot(checked_snapshot, runner=runner)
+        if not errs:
+            items = checked_snapshot["items"]
+            readback = snapshot_current({"actions": items}, runner=runner)["items"]
+            if list(map(_effective, items)) != list(map(_effective, readback)):
+                errs = ["System settings did not match the recovery snapshot"]
+    elif not os.path.isfile(snap_f):
         errs = ["snapshot.json not found; cannot restore"]
     else:
         try:
@@ -792,6 +819,7 @@ def main(argv: list[str] | None = None, runner=run_cmd, plat: str | None = None,
                 "token": token,
                 "status": "armed",
                 "armed_at": time.time(),
+                "snapshot_sha256": snapshot_digest(snap),
                 "deadline": deadline,
                 "fuse_secs": fuse_secs,
                 "host": socket.gethostname(),

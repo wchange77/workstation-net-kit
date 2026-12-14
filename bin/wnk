@@ -11,6 +11,7 @@
 #   wnk doctor [wnk-env.py doctor args...]
 #   wnk install <init|tailscale|mihomo|antify|proxybridge> [--dry-run]
 #   wnk fleet [wnk-fleet-probe.py args...]
+#   wnk device status|enable|disable
 #   wnk widget|ui [--port 8788] [--config FILE] [--open] [--app]
 #   wnk app-guard [wnk-app-guard.py args...]
 #   wnk mesh [wnk-mesh.py args...]
@@ -118,6 +119,7 @@ PYEOF
   doctor)        exec "$PY" "$BIN_DIR/wnk-env.py" doctor "$@" ;;
   install)       exec "$PY" "$BIN_DIR/wnk-env.py" install "$@" ;;
   fleet)         exec "$PY" "$BIN_DIR/wnk-fleet-probe.py" "$@" ;;
+  device)        exec "$PY" "$BIN_DIR/wnk-device.py" "$@" ;;
   widget|ui)     exec "$PY" "$BIN_DIR/wnk-ui.py" "$@" ;;
   app-guard)   exec "$PY" "$BIN_DIR/wnk-app-guard.py" "$@" ;;
   mesh)        exec "$PY" "$BIN_DIR/wnk-mesh.py" "$@" ;;
@@ -137,6 +139,6 @@ PYEOF
       *)      attrib -R "$target" && echo "[OK] Unlocked (attrib -R): $target" ;;
     esac ;;
   *)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set /{ /^#/s/^# \{0,1\}//p; }' "$0"
     ;;
 esac

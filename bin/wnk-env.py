@@ -11,6 +11,7 @@ Never reads or outputs passwords, UUIDs, controller secrets, or real VPS IPs.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -19,8 +20,10 @@ import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
@@ -376,7 +379,7 @@ def run_doctor(config_path: Path = DEFAULT_CONFIG) -> dict:
     }
 
 
-def _init_default_machine_json(config_path: Path) -> Path:
+def _default_machine() -> dict:
     os_norm = _norm_os()
     cfg = json.loads((REPO_ROOT / "templates/machine.example.json").read_text(encoding="utf-8-sig"))
     cfg["machine"]["name"] = socket.gethostname().split(".")[0].lower()
@@ -384,10 +387,16 @@ def _init_default_machine_json(config_path: Path) -> Path:
     cfg["proxy"]["controller_secret"] = secrets.token_hex(16)
     cfg["proxy"]["per_app_router"] = "antify" if os_norm == "darwin" else ("proxybridge" if os_norm == "windows" else "none")
     cfg["proxy"]["config_path"] = r"C:\ProgramData\mihomo-split\config.yaml" if os_norm == "windows" else "~/.config/mihomo-split/config.yaml"
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if not WIN:
-        os.chmod(config_path, 0o600)
+    return cfg
+
+
+def _init_default_machine_json(config_path: Path) -> Path:
+    cfg = _default_machine()
+    config_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Exclusive creation protects an existing config if two setup windows race.
+    with os.fdopen(os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as out:
+        json.dump(cfg, out, ensure_ascii=False, indent=2)
+        out.write("\n")
     return config_path
 
 
@@ -456,6 +465,92 @@ def _safe_yaml_str(val: str) -> str:
     return json.dumps(str(val).strip(), ensure_ascii=False)
 
 
+class SetupChanged(ValueError):
+    """The approved set of local files is no longer current."""
+
+
+def _setup_targets(cfg: Path) -> dict[str, Path]:
+    if cfg.name.casefold() in {"vps-nodes.yaml", "rendered"} or not cfg.name:
+        raise ValueError("conflicting local setup targets")
+    return {"nodes": cfg.parent / "vps-nodes.yaml",
+            "rendered": cfg.parent / "rendered/mihomo-config.yaml",
+            "machine": cfg}
+
+
+def _setup_stat(path: Path, directory: bool = False):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+            or (not directory and info.st_nlink != 1)):
+        raise ValueError("unsupported local setup target")
+    return info
+
+
+def setup_file_plan(config_path: Path) -> dict:
+    """Only inspect file metadata; return no paths, addresses, sizes or file contents."""
+    cfg = Path(config_path).expanduser()
+    targets = _setup_targets(cfg)
+    _setup_stat(cfg.parent, directory=True)
+    _setup_stat(targets["rendered"].parent, directory=True)
+    actions = {"machine": "update", "nodes": "replace", "rendered": "regenerate"}
+    stamps = {}
+    for key, path in targets.items():
+        info = _setup_stat(path)
+        if info is None:
+            actions[key] = "create"
+            stamps[key] = None
+        else:
+            stamps[key] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    revision = hashlib.sha256(json.dumps(stamps, sort_keys=True).encode()).hexdigest()
+    return {"files": actions, "revision": revision}
+
+
+def _publish_setup(cfg: Path, contents: dict[str, str], approved: dict) -> None:
+    """Stage private files together, commit machine.json last; never apply live settings."""
+    targets = _setup_targets(cfg)
+    cfg.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    targets["rendered"].parent.mkdir(mode=0o700, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".wnk-save-", dir=cfg.parent))
+    published = []
+    keep_recovery = False
+    try:
+        for key, text in contents.items():
+            with (stage / key).open("xb") as out:
+                out.write(text.encode("utf-8"))
+            if not WIN:
+                os.chmod(stage / key, 0o600)
+        if setup_file_plan(cfg) != approved:
+            raise SetupChanged()
+        # Hard links keep the previous files available without reading node data.
+        # A filesystem without same-volume links fails before the first replacement.
+        for key, path in targets.items():
+            if approved["files"][key] != "create":
+                os.link(path, stage / (key + ".old"))
+        try:
+            for key, path in targets.items():
+                os.replace(stage / key, path)
+                published.append(key)
+        except OSError:
+            keep_recovery = True
+            for key in reversed(published):
+                if approved["files"][key] == "create":
+                    os.replace(targets[key], stage / key)
+                else:
+                    os.replace(stage / (key + ".old"), targets[key])
+            keep_recovery = False
+            raise
+    finally:
+        # If recovery itself failed, leave the private directory for manual recovery.
+        if not keep_recovery:
+            for key in targets:
+                (stage / key).unlink(missing_ok=True)
+                (stage / (key + ".old")).unlink(missing_ok=True)
+            stage.rmdir()
+
+
 def save_local_vps_nodes(payload: dict, config_path: Path = DEFAULT_CONFIG) -> dict:
     """Write local ~/.config/workstation-net-kit/vps-nodes.yaml (mode 0600) and render preview configs.
 
@@ -469,7 +564,10 @@ def save_local_vps_nodes(payload: dict, config_path: Path = DEFAULT_CONFIG) -> d
     sni = str(payload.get("sni") or server).strip()
     cipher = str(payload.get("cipher") or "aes-256-gcm").strip()
     try:
-        port = int(payload.get("port") or 443)
+        value = payload.get("port", 443)
+        if type(value) not in (int, str):
+            raise ValueError
+        port = int(value)
     except (TypeError, ValueError):
         raise ValueError("port must be an integer 1..65535")
     if not server or any(ch in server for ch in ("\n", "\r", " ", "\t")):
@@ -518,9 +616,14 @@ def save_local_vps_nodes(payload: dict, config_path: Path = DEFAULT_CONFIG) -> d
     sec_server = str(payload.get("secondary_server") or "").strip()
     sec_cred = str(payload.get("secondary_credential") or "").strip()
     sec_sni = str(payload.get("secondary_sni") or sec_server).strip()
-    sec_port = int(payload.get("secondary_port") or 443)
+    if bool(sec_server) != bool(sec_cred):
+        raise ValueError("incomplete secondary VPS")
     node_count = 1
     if sec_server and sec_cred:
+        raw = payload.get("secondary_port")
+        if raw not in (None, "") and (type(raw) not in (int, str) or not str(raw).isdigit()):
+            raise ValueError("invalid secondary port")
+        sec_port = 443 if raw in (None, "") else int(raw)
         if any(ch in sec_server for ch in ("\n", "\r", " ", "\t")) or not (1 <= sec_port <= 65535):
             raise ValueError("invalid secondary VPS host or port")
         blocks.append(
@@ -536,31 +639,31 @@ def save_local_vps_nodes(payload: dict, config_path: Path = DEFAULT_CONFIG) -> d
         node_count = 2
 
     cfg_p = Path(config_path).expanduser()
-    if not cfg_p.is_file():
-        _init_default_machine_json(cfg_p)
-    cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
-    nodes_path = cfg_p.parent / "vps-nodes.yaml"
+    approved = setup_file_plan(cfg_p)
+    if "revision" in payload and payload["revision"] != approved["revision"]:
+        raise SetupChanged()
+    if approved["files"]["machine"] == "create":
+        cfg = _default_machine()
+    else:
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8-sig"))
+    if not isinstance(cfg, dict) or not isinstance(cfg.setdefault("proxy", {}), dict):
+        raise ValueError("invalid machine settings")
+    targets = _setup_targets(cfg_p)
+    nodes_path = targets["nodes"]
+    rendered_mihomo = targets["rendered"]
     nodes_yaml = "\n".join(blocks) + "\n"
-    nodes_path.write_text(nodes_yaml, encoding="utf-8")
-    if not WIN:
-        os.chmod(nodes_path, 0o600)
-
-    cfg.setdefault("proxy", {})["nodes_file"] = str(nodes_path)
+    cfg["proxy"]["nodes_file"] = str(nodes_path)
     if payload.get("expected_country"):
-        cc = re.sub(r"[^A-Za-z]", "", str(payload["expected_country"])).upper()[:2]
-        if cc:
-            cfg["proxy"]["expected_country"] = cc
-    cfg_p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if not WIN:
-        os.chmod(cfg_p, 0o600)
-
+        cc = str(payload["expected_country"]).strip()
+        if not re.fullmatch("[A-Za-z]{2}", cc):
+            raise ValueError("expected_country must be two letters")
+        cfg["proxy"]["expected_country"] = cc.upper()
     render_mod = _load_sibling("wnk_render", "wnk-render.py")
-    rendered_dir = cfg_p.parent / "rendered"
-    rendered_dir.mkdir(parents=True, exist_ok=True)
-    rendered_mihomo = rendered_dir / "mihomo-config.yaml"
-    rendered_mihomo.write_text(render_mod.render_mihomo_yaml(cfg, nodes_yaml=nodes_yaml), encoding="utf-8")
-    if not WIN:
-        os.chmod(rendered_mihomo, 0o600)
+    _publish_setup(cfg_p, {
+        "nodes": nodes_yaml,
+        "rendered": render_mod.render_mihomo_yaml(cfg, nodes_yaml=nodes_yaml),
+        "machine": json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
+    }, approved)
 
     return {
         "ok": True,
