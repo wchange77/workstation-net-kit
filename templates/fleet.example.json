@@ -1,26 +1,29 @@
 {
   "schema_version": 1,
-  "comment": "Optional Layer 2 fleet list for `wnk fleet` and macOS WardWidget.app. Copy to ~/.config/workstation-net-kit/fleet.json (never commit).",
+  "comment": "Optional read-only example. Use your own verified SSH aliases, or add and pair devices in the web panel. Do not overwrite a personal roster.",
   "hosts": [
     {
-      "id": "mac",
-      "name": "Mac",
-      "ssh": null,
-      "expected_country": "US"
+      "id": "local",
+      "name": "This computer",
+      "ssh": null
     },
     {
-      "id": "linux-hub",
-      "name": "Linux Hub",
-      "ssh": "linux-hub",
-      "verify_cmd": "~/.local/bin/wnk verify --offline",
-      "expected_country": "US"
+      "id": "studio-linux",
+      "name": "Linux studio",
+      "ssh": "studio-linux",
+      "platform": "posix"
     },
     {
-      "id": "win-laptop",
-      "name": "Win Laptop",
-      "ssh": "win-laptop",
-      "verify_cmd": "C:\\Users\\youruser\\workstation-net-kit\\bin\\wnk.cmd verify --offline",
-      "expected_country": "US"
+      "id": "studio-mac",
+      "name": "Editing desk",
+      "ssh": "studio-mac",
+      "platform": "posix"
+    },
+    {
+      "id": "studio-windows",
+      "name": "Notebook",
+      "ssh": "studio-windows",
+      "platform": "windows"
     }
   ]
 }
