@@ -4,7 +4,7 @@
 
 # workstation-net-kit
 
-**Standalone per-machine split proxy, anti-leak gate, and desktop pet widget for macOS, Linux, and Windows.**
+**Check workstation health, link your own devices and recover one machine at a time on macOS, Linux and Windows.**
 
 [![CI](https://github.com/wchange77/workstation-net-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wchange77/workstation-net-kit/actions/workflows/ci.yml)
 ![OS](https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-38bdf8?style=flat-square)
@@ -18,6 +18,22 @@
 
 ---
 
+## Download
+
+Get the archive for your system from [GitHub Releases](https://github.com/wchange77/workstation-net-kit/releases/latest), verify it against `SHA256SUMS.txt`, and extract it into a fresh folder. Keep the files together. All platforms require Python 3.9 or later.
+
+| Platform | Start here |
+| --- | --- |
+| Windows x64 | Run `WardWidget.exe` from the extracted folder. Requires WebView2 Runtime. |
+| Apple silicon Mac (macOS 13+) | Open `WardWidget.app`. Locally signed, not Apple-notarized. If unavailable under your security policy, use the source build below. Intel Macs should build from source. |
+| Ubuntu / Linux | Run `./widgets/linux/install-linux-widget.sh --launch`. Requires GTK3, PyGObject, Cairo, WebKitGTK 4.1 bindings and a C compiler for optical surfaces. |
+
+Click the cat and choose **Settings** for the in-window overview. Back keeps your selected device. **Connect** and **Repair** stay on the first screen. The [companion design skill](skills/companion-ui-studio/SKILL.md) is a separate authoring resource; it is not required to run the app.
+
+**Try it offline.** From the source checkout, run `python -B tests/preview_widget.py --compare ward.local.html`, open the generated page and select **Devices** to rehearse a one-device repair. See the [deployment and recovery guide](docs/DEVICES.md) before linking real machines.
+
+On Windows, build a [side-by-side trial](docs/WINDOWS-TRIAL.zh-CN.md) with `-SideBySide -OutDir NEW_DIRECTORY`. It uses a separate profile and login registration is disabled. **Practice** is offline; explicitly linking real devices or installing components is not a simulation.
+
 ## What It Does
 
 Sets up one workstation at a time with **Tailscale + local `mihomo` + per-app proxy (`Antify` / `ProxyBridge`) + remote desktop** without enabling global TUN:
@@ -26,7 +42,7 @@ Sets up one workstation at a time with **Tailscale + local `mihomo` + per-app pr
 - **Fail-closed split egress**: `mihomo` runs on `127.0.0.1:7897` (`mode: rule`, `ipv6: false`), pins AI/OAuth traffic to a fixed VPS group with no `DIRECT` fallback, blocks UDP 443 (QUIC) and STUN at the top, and puts all `IP-CIDR` rules after protected domains.
 - **Per-app proxy for stubborn apps**: Antify (macOS 14+, `HTTP` upstream + Kill Switch) or ProxyBridge (Windows `SYSTEM` task / Linux eBPF).
 - **60-second rollback fuse**: `wnk apply --fuse 60` backs up OS proxy settings, verifies port liveness and remote-desktop bypass read-back, and auto-reverts in 60 seconds unless confirmed from a new terminal or SSH session.
-- **Desktop pet & setup widgets**: Native macOS (`SwiftUI`), Windows (`WPF`), and Linux (`GTK3 + Cairo`) single-instance floating cat-spirit widgets plus an offline web widget (`wnk widget --app`). Every widget includes an **Environment & Setup** tab that checks `Tailscale` / `mihomo` / `Antify` / `ProxyBridge` / local VPS nodes and runs official one-click installs on brand-new machines.
+- **Desktop pet & setup widgets**: Native macOS (`SwiftUI`), Windows (`WPF`), and Linux (`GTK3 + Cairo`) single-instance floating cat-spirit widgets plus an offline web widget (`wnk widget --app`). Every desktop widget includes a **Settings** panel that checks `Tailscale` / `mihomo` / `Antify` / `ProxyBridge` / local VPS nodes and runs official one-click installs on brand-new machines.
 - **Private data stays local**: Your VPS nodes, secrets, custom rules, and peer IPs live only under `~/.config/workstation-net-kit/` (`0600`) and are never committed.
 
 ```mermaid
@@ -62,7 +78,7 @@ flowchart LR
 
 ### Step 1. Clone, check dependencies, and initialize one machine
 
-On a fresh machine, run `wnk doctor` (or open the widget's **Environment & Setup** tab) to see which components are missing (`Tailscale`, `mihomo`, `Antify` / `ProxyBridge`) and install them from official sources with `wnk install <component>`. Bootstrap scripts only create `~/.config/workstation-net-kit/machine.json`, install the CLI/pre-commit hook, and render preview files — they do **not** change your live network settings.
+On a fresh machine, run `wnk doctor` (or open **Settings** on the widget) to see which components are missing (`Tailscale`, `mihomo`, `Antify` / `ProxyBridge`) and install them from official sources with `wnk install <component>`. Bootstrap scripts only create `~/.config/workstation-net-kit/machine.json`, install the CLI/pre-commit hook, and render preview files — they do **not** change your live network settings.
 
 **macOS (14+)**
 ```bash
@@ -94,7 +110,7 @@ cd workstation-net-kit
 
 ### Step 2. Add your local VPS nodes (or import an existing `mihomo` config)
 
-- **Easiest (GUI form)**: run `wnk widget --app --open-setup` (or click **Fill VPS** inside any desktop pet's **Environment & Setup** tab). Your VPS address and password/UUID are written only to local `~/.config/workstation-net-kit/vps-nodes.yaml` (`0600`) and never committed.
+- **Easiest (GUI form)**: run `wnk widget --app --open-setup` (or choose **Settings → Setup** inside the desktop widget). Your VPS address and password/UUID are written only to local `~/.config/workstation-net-kit/vps-nodes.yaml` (`0600`) and never committed.
 - **Fresh CLI setup**: copy the example nodes file and fill in your own VPS endpoints locally:
   ```bash
   cp templates/vps-nodes.example.yaml ~/.config/workstation-net-kit/vps-nodes.yaml
@@ -135,7 +151,11 @@ wnk app-guard -- open -a Gemini
 
 ### Step 4. Install the desktop pet / status widget (optional)
 
-All widgets enforce a **single-instance lock** (never spawn duplicates) and use **30s visible / 120s hidden** adaptive polling. Click the cat mascot to pet it, drag to move it, and click the bottom status pill to open the 2-tab card (**Monitor** + **Environment & Setup** with one-click installs and local VPS setup).
+All widgets enforce a **single-instance lock** (never spawn duplicates) and use **30s visible / 120s hidden** adaptive polling. Click the cat or its status pill to see devices, **Connect**, **Repair** and **Style** in one panel. Drag to move it. Pick a shoreline light or a row to inspect a device. The ring marks the selection, orange a fault, and gray an offline or unconfigured device. The wave follows roster order, not latency.
+
+**Settings** opens **Overview** directly in the same window. Inspect the six readings, review evidence, run setup or manage devices. **Back** returns to your selection. **+** on the home panel goes straight to Devices. Neither path launches a browser or asks you to pick a style.
+
+The integrated view uses system WebKit on macOS, `gir1.2-webkit2-4.1` on Ubuntu, and WebView2 Runtime on Windows x64. The Windows build flag `-RestoreWebView` retrieves and verifies the pinned SDK from NuGet. For offline builds set `WNK_WEBVIEW2_PACKAGE` to the downloaded `microsoft.web.webview2.1.0.3351.48.nupkg` instead. No runtime download is made. Without the embedded component, the native component checklist remains available.
 
 ```bash
 # macOS native menu-bar & floating desktop pet (SwiftUI + AppKit)
@@ -145,20 +165,45 @@ open ~/Applications/WardWidget.app
 # Linux native floating desktop pet (GTK3 + Cairo, zero pip deps on Ubuntu GNOME)
 ./widgets/linux/install-linux-widget.sh --autostart --launch
 
-# Windows 10/11 native system-tray & floating desktop pet (built-in .NET WPF, zero SDK install)
-.\widgets\windows\build-windows-widget.ps1 -RegisterStartup -Launch
+# Windows 10/11 native system-tray & floating desktop pet (built-in .NET WPF, optional native effects built with MSVC)
+.\widgets\windows\build-windows-widget.ps1 -RestoreWebView -RegisterStartup -Launch
 
-# Cross-platform compact offline web widget (127.0.0.1:8788, zero external requests)
+# Loopback web widget. External exit checks require an explicit confirmation.
 wnk widget --app
 ```
 
+Use **Style** or click the upper-left portrait to pick an illustration and a matching tint. Both navigators face the content, not the camera. Each computer remembers its own choice.
+
+Choose **Style** in the web widget for Ocean trail, Sky panels, Sand ledger, or Iris focus. Mix four layouts with five palettes and three companion settings (Beacon, Pilot, or Off). Preferences are browser-local; native widgets have independent settings.
+
+**Offline motion gallery.** Run `python -B tests/preview_widget.py --compare ward-compare.local.html` in the repository root and open the generated file. Omit `--compare` for a single-window studio. Use a new filename for each export.
+
+- Compare all four, a pair, or a single layout. Reorder by dragging a letter, tapping it, or using the arrow keys. Resize a pair or single window from 320 to 474 px on wider displays. The 13 scenarios and four views are synchronized.
+- Tap a character or drag to turn its head. The character-free scene lights up the lighthouse instead. Greet the whole group or pause motion without suspending checks or recovery timers.
+- In Style, hold to compare the original, then select Done or press Esc to revert. Save each slot independently in the gallery. Reopen this file in the same browser to revisit or copy a look. This does not change the live widget.
+- The rehearsal lets you change protocol, port and region. Addresses and credentials remain locked. Before a real save, review the workstation, node file and rendered preview. Replacing the node file removes existing secondary nodes. Changes after review require a new review. Saving does not apply network settings.
+
+Select a reading or issue to see the evidence, filter the list, or expand all checks. Iris focus can reveal all six readings. This session keeps the latest 20 entries in memory. Checks → Support summary previews the exact text before copying. It excludes raw logs, machine names and node addresses. An expired timer waits for actual recovery status. Confirmation and recovery still use the existing terminal flow.
+
+**Motion implementation.** Original deformation meshes reuse a local WebP atlas, with WebGL, software rendering, and a still image fallback. [Eight original clips](docs/COAST-MOTION.md) can be exported as Cubism motion3.json files with `node tests/export_ward_motion.js NEW_DIRECTORY`. No Live2D Cubism Core or third-party model is bundled. Motion pauses offscreen, on request and under the system's reduced-motion preference. The desktop panel projects a local shoreline and raycasts the pressure-sensitive controls. It uses Clang on macOS, MSVC on Windows and a system C compiler on Linux. Windows/Linux installations without a compiler retain text controls. The optional renderer never receives commands or device credentials. The desktop style selector stays in the panel. To edit the separate web theme, run `wnk widget --app --open-looks`.
+
 <p align="center">
-  <img src="assets/ui-preview.png" alt="workstation-net-kit compact widget preview" width="420" />
+  <img src="assets/ward-coast.png" alt="Four web widget views with simulated data: route, panels, ledger and focus" width="100%" />
 </p>
 
-### Step 5. Multi-machine monitoring & SSH mesh (optional)
+**Character and control art.** Run `python -B tests/preview_actor.py crew.local.html` for a local art proof. The Devices panel reads an original 27-layer side-view K2D rig. Controls use its actual hairpin; native clients sample the same poses without requiring WebGPU. See [Rowan and the production receipt](docs/ROWAN.md).
 
-- **Multi-machine status in one widget (`wnk fleet`)**: copy `templates/fleet.example.json` to `~/.config/workstation-net-kit/fleet.json` on any machine where you want all hosts shown together, and list your SSH host aliases. `wnk fleet --gate` and all 3 native widgets (macOS / Linux / Windows) will automatically probe every listed machine in parallel.
+### Step 5. Link your devices and recover one at a time (optional)
+
+Click the cat to connect, confirm a repair or change its appearance in place. The panel below uses an isolated example.
+
+<img src="assets/ward-shore.png" alt="Native home with a simulated fault selected on the shoreline" width="332" /> <img src="assets/ward-inside.png" alt="Same window after selecting Settings: six readings and four work areas" width="332" />
+
+![Four Devices views with one simulated fault and three healthy peers](assets/ward-devices.png)
+
+- **Connect** checks installed devices on the trusted roster. New devices and optional pairing: **Add device** or `wnk widget --app --open-fleet` (Windows: `.\bin\wnk.cmd widget --app --open-fleet`). Start with a read-only SSH alias. For recovery, enable assistance on the target and check its device ID. See [setup, scope and revocation](docs/DEVICES.md).
+- **Repair** requests confirmation for a single device. It starts a known stopped service or restores that device’s verified snapshot after an expired or failed change. Other faults get local guidance. Local checks do not prove public egress.
+- The [four-device example](templates/fleet.example.json) shows how to structure a personal `fleet.json`. Native panels display local results first. `wnk fleet --progress` emits newline-delimited snapshots; normal output and `--gate` still use the final report.
 - **LAN-first / Tailscale-fallback SSH (`wnk mesh`)**: if you do not already manage `~/.ssh/config` with another tool, copy `templates/peers.example.conf` to `~/.config/workstation-net-kit/peers.conf` and run:
   ```bash
   wnk mesh init-key --name macbook

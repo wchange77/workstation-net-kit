@@ -92,6 +92,18 @@ Enabled per machine only when you set `mesh.enabled = true` and maintain a local
 
 ## 4. Safety & Trust Boundaries
 
+Desktop **Settings** mounts the same dashboard as a child view of the native panel. There is no bridge
+for running native commands from the page. Each visit starts an owned `wnk-ui.py --embedded` on a fresh
+loopback port. The parent checks the process ID and port and constructs the URL itself. The view uses
+private storage, admits only the requested local document, and keeps the existing origin and session
+checks. Closing the view closes the owner pipe; accepted requests can finish. The separate CLI browser
+mode retains its own lock. Only the selected appearance index crosses in the URL, never host data.
+
+The native shoreline and controls use [a shared renderer](../widgets/surface/ward_surface.h).
+The front ends pass a list of one-byte states and a selection index, not names, addresses, or actions.
+Buttons and keyboard focus remain native. Inside the dashboard the same motion clips drive depth,
+pressure and release on the actual HTML controls; motion can be disabled.
+
 | Boundary | Mechanism | Module |
 |---|---|---|
 | Mutating OS proxy settings | Port liveness check + bypass read-back + `tx.lock` + atomic `snapshot.json` + detached 60s rollback watcher + fresh-session `confirm` | [wnk-safe-apply.py](../bin/wnk-safe-apply.py) |

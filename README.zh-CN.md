@@ -4,7 +4,7 @@
 
 # workstation-net-kit
 
-**macOS / Linux / Windows 单机分流、防漏校验与桌面萌宠状态小组件工具箱**
+**macOS / Linux / Windows 工作站巡检、单台紧急修复与多设备联动**
 
 [![CI](https://github.com/wchange77/workstation-net-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wchange77/workstation-net-kit/actions/workflows/ci.yml)
 ![系统](https://img.shields.io/badge/系统-macOS%20%7C%20Linux%20%7C%20Windows-38bdf8?style=flat-square)
@@ -18,6 +18,22 @@
 
 ---
 
+## 获取当前版本
+
+从 [GitHub Releases](https://github.com/wchange77/workstation-net-kit/releases/latest) 下载对应系统的压缩包，用同页的 `SHA256SUMS.txt` 核对后解压到新目录。保留安装目录，不要把一台机器的个人配置复制到另一台。各平台均需 Python 3.9 或更新版本。
+
+| 系统 | 启动方法 |
+| --- | --- |
+| Windows x64 | 解压整个包，运行 `WardWidget.exe`。需要 WebView2 Runtime。不要单独拿走 exe。 |
+| Apple 芯片 Mac（macOS 13+） | 打开 `WardWidget.app`。这是本机构建签名，未经 Apple 公证；如系统不接受，请按下方源码步骤自行构建。Intel Mac 也请使用源码。 |
+| Ubuntu / Linux | 在解压目录运行 `./widgets/linux/install-linux-widget.sh --launch`。需 GTK3、PyGObject、Cairo、WebKitGTK 4.1 的 Python 绑定和 C 编译器（立体材质）。 |
+
+打开猫猫，点**设置**直接进总览，返回仍选中原设备。首页的连接与单台修复不经过二级菜单。源码另含 [角色与界面制作 Skill](skills/companion-ui-studio/SKILL.md)，也可单独下载；使用产品不需要安装 Skill。
+
+**想先试用？** 在源码目录运行 `python -B tests/preview_widget.py --compare ward.local.html`，打开生成的网页，选「设备」演练一次单台修复。真实部署请看 [四设备配置和恢复指南](docs/DEVICES.zh-CN.md)。
+
+Windows 已有旧版时，可用[独立试用方式](docs/WINDOWS-TRIAL.zh-CN.md)并排体验，不要直接覆盖。
+
 ## 这个仓库解决什么问题
 
 在同一台电脑上同时使用 **Tailscale + 自建 VPS（`mihomo`）+ 按应用代理（`Antify` / `ProxyBridge`）+ 远程桌面 + AI 编程工具** 时，常见问题是全局 TUN 与 Tailscale / 局域网冲突、代理重启瞬间泄漏真实 IP、远控被代理拖断。
@@ -28,7 +44,7 @@
 - **Fail-Closed 分流**：本机 `mihomo`（`127.0.0.1:7897`，`mode: rule`，`ipv6: false`）把 AI / Google 流量固定到指定 VPS 组且严禁 `DIRECT` 兜底；UDP 443（QUIC）和 STUN 置顶拦截；所有 `IP-CIDR` 排在受保护域名之后。
 - **顽固应用单独代理**：macOS 14+ 用 Antify（`HTTP` 上游 + Kill Switch），Windows 用 `ProxyBridge_CLI` 开机任务，Linux 用 ProxyBridge eBPF。
 - **60 秒自动回滚**：`wnk apply --fuse 60` 修改系统代理前先检查端口监听与远控白名单回读，60 秒内未从新终端或新 SSH 确认就自动还原。
-- **三平台原生桌面萌宠与首次向导**：提供 macOS（SwiftUI）、Linux（GTK3 + Cairo）和 Windows（WPF）单实例悬浮萌宠小组件，以及离线网页浮窗（`wnk widget --app`）。点开面板内自带「环境与安装」页，新电脑可直接查看 Tailscale / mihomo / Antify / ProxyBridge / VPS 节点是否就绪并走官方源一键安装。
+- **三平台原生桌面萌宠与首次向导**：提供 macOS（SwiftUI）、Linux（GTK3 + Cairo）和 Windows（WPF）单实例悬浮萌宠小组件，以及离线网页浮窗（`wnk widget --app`）。点猫猫展开，常用操作就在窗内。在同窗的「设置 → 配置向导」，新电脑可直接查看 Tailscale / mihomo / Antify / ProxyBridge / VPS 节点是否就绪并走官方源一键安装。
 
 ---
 
@@ -36,7 +52,7 @@
 
 ### 第 1 步：克隆仓库、检查环境并初始化
 
-新电脑如果还没装 `Tailscale`、`mihomo`、`Antify` 或 `ProxyBridge`，可以先跑 `wnk doctor`（或直接在桌面宠物面板切到「环境与安装」页），按提示用 `wnk install <组件>` 从官方源安装。引导脚本只生成本机 `machine.json` 和预览文件，**不会修改当前正在使用的网络设置**。
+新电脑如果还没装 `Tailscale`、`mihomo`、`Antify` 或 `ProxyBridge`，可以先跑 `wnk doctor`（或点桌宠的「设置 → 配置向导」），按提示用 `wnk install <组件>` 从官方源安装。引导脚本只生成本机 `machine.json` 和预览文件，**不会修改当前正在使用的网络设置**。
 
 **macOS（14+）**
 ```bash
@@ -68,7 +84,7 @@ cd workstation-net-kit
 
 ### 第 2 步：配置你自己的 VPS 节点（仅存本机）
 
-- **最省事（图形向导）**：运行 `wnk widget --app --open-setup`（或在桌面宠物「环境与安装」页点「填写 VPS」），填完后自动以 `0600` 权限写进本机 `~/.config/workstation-net-kit/vps-nodes.yaml` 并生成预览配置，绝不进 Git。
+- **最省事（图形向导）**：运行 `wnk widget --app --open-setup`（或在桌宠面板选择「设置 → 配置向导」），填完后自动以 `0600` 权限写进本机 `~/.config/workstation-net-kit/vps-nodes.yaml` 并生成预览配置，绝不进 Git。
 - **全新命令行配置**：复制节点模板，填入你自己的 VPS 地址和密码后渲染：
   ```bash
   cp templates/vps-nodes.example.yaml ~/.config/workstation-net-kit/vps-nodes.yaml
@@ -109,7 +125,11 @@ wnk app-guard -- open -a Gemini
 
 ### 第 4 步：安装桌面萌宠 / 托盘小组件（可选）
 
-所有小组件都带**单实例锁**（重复运行不会多开）和 **30 秒前台 / 120 秒后台自适应轮询**。单击小猫摸头、拖拽挪位置，点击下方状态胶囊展开双标签面板（**状态监控** + **环境与安装**）。
+所有小组件都带**单实例锁**（重复运行不会多开）和 **30 秒前台 / 120 秒后台自适应轮询**。点猫猫或下方状态条直接展开面板，拖动可移动。**一键连接、一键修复、外观**都在首页。潮线上的光点与列表顺序一致，一个点代表一台设备；点光点或设备行查看原因。亮圈表示当前选择，橙色表示故障，灰色表示离线或未配置。波高不代表延迟。「记录」显示历次结果。
+
+点右上角**设置**，原窗口直接切到带插画和六项读数的**总览**。点「检查依据」「配置向导」「设备」继续操作；「返回」回到刚才选中的设备。首页的 **＋** 直接进入同窗「设备」。不经过外观确认，也不会另开浏览器。
+
+内嵌所需：macOS 自带 WebKit；Ubuntu 需要 `gir1.2-webkit2-4.1`；Windows x64 需要 WebView2 Runtime，构建时用 `-RestoreWebView` 获取并校验固定版本的 SDK，或把 `WNK_WEBVIEW2_PACKAGE` 指向已下载的 `microsoft.web.webview2.1.0.3351.48.nupkg`。SDK 由官方 NuGet 包提供，运行时不下载。缺少内嵌组件时保留本机组件检查，不主动跳转网页。
 
 ```bash
 # macOS 原生菜单栏 + 悬浮萌宠（SwiftUI + AppKit）
@@ -119,20 +139,46 @@ open ~/Applications/WardWidget.app
 # Linux 原生悬浮萌宠（GTK3 + Cairo，Ubuntu 桌面零 pip 依赖）
 ./widgets/linux/install-linux-widget.sh --autostart --launch
 
-# Windows 10/11 原生系统托盘 + 悬浮萌宠（调用系统自带 .NET WPF，无需装 SDK）
-.\widgets\windows\build-windows-widget.ps1 -RegisterStartup -Launch
+# Windows 10/11 原生系统托盘 + 悬浮萌宠（内置 WPF；立体效果使用 MSVC 构建）
+.\widgets\windows\build-windows-widget.ps1 -RestoreWebView -RegisterStartup -Launch
 
-# 跨平台离线紧凑网页小窗（仅监听 127.0.0.1:8788，无外部请求）
+# 本机 Web 小窗（默认回环地址，外部出口检查需主动确认）
 wnk widget --app
 ```
 
+**外观**：直接点面板上的「外观」或左上角头像，可改为深海猫、侧脸巡线员、晴空巡线员、灯塔或星夜猫。人像看向内容，不会回到正面。这项选择单独保存在本机。
+
+**网页「外观」**：直接套用深海巡线、晴空仪表、暖砂清单或紫藤专注。也可以独立切换 4 种布局、5 组配色和 3 种角色偏好（岬灯猫、巡线员、无角色）。外观和语言只保存在当前浏览器，本机检查不等于出口已实测。原生桌宠不共享 Web 外观设置。
+
+**离线动态画廊**：在仓库根目录运行 `python -B tests/preview_widget.py --compare ward-compare.local.html`，用浏览器打开新生成的文件。去掉 `--compare` 可生成单窗体验页。每次导出请使用新文件名。
+
+- 支持全部同屏、两款并排或放大单款。拖动字母排序，也可点按字母或用方向键换位。空间足够时可以在 320–474 像素间调节预览宽度。13 个场景、4 个页面可同步切换。
+- 轻触或拖动岬灯猫和巡线员，试试眨眼、转头和视线跟随；无角色时可以点亮灯塔。顶部「一起打招呼」让四幅画同时回应。「暂停动效」不影响检查结果和倒计时。
+- 在「外观」中用「按住看原样」对比，选「完成」确认，或按 Esc 撤销。画廊内再点「保存这款」，四个位置分别保存。用同一浏览器打开同一文件，在「我的搭配」中复看。试用偏好与正式小窗分开。
+- 画廊可试填协议、端口和地区，地址与凭据锁定，不连接本机接口。正式小窗保存前列出工作站设置、节点文件、预览文件三项变更；整份替换节点会覆盖现有备用节点。核对后文件若有变化，必须重新核对。保存不等于应用。
+
+点读数看对应依据；警告可跳到相关项目，长列表中可筛选和批量展开。方向键、Home、End 可切换导航、外观和预览类型。专注布局可展开六项读数。「本次变化」只在本页保留最近 20 条记录。「检查依据 → 求助摘要」先显示要复制的文字，不含原始日志、主机名或节点地址。倒计时归零后等待读回，不把超时当恢复成功。确认或恢复仍走现有终端流程。
+
+**实现范围**：网页使用原创分区变形网格和内置海岸图，优先 WebGL，失败时试用本机软件渲染，最后回到静态图。[八组动作](docs/COAST-MOTION.md)可导出为 Cubism motion3.json 格式。项目没有集成 Live2D Cubism Core 或第三方角色模型。系统减少动态效果、手动暂停或页面隐藏时，动画停止。桌面角色使用离线分层动作图集，控件由本地几何渲染器驱动，光线、倾斜和按压随操作变化。Mac 构建时使用 Clang；Windows 和 Linux 分别使用本机可用的 MSVC 与 C 编译器；缺少编译器时保留可操作的文字界面，不会自动安装开发工具。单独设置网页外观请用 `wnk widget --app --open-looks`。
+
 <p align="center">
-  <img src="assets/ui-preview.png" alt="workstation-net-kit 紧凑状态小组件预览" width="420" />
+  <img src="assets/ward-coast.png" alt="四款 Web 小窗：巡线图、仪表盘、清单、专注。均为示例数据。" width="100%" />
 </p>
 
-### 第 5 步：多机同屏监控与 SSH 互联（可选）
+**角色与控件**：运行 `python -B tests/preview_actor.py crew.local.html` 生成离线动作校样。设备页实际读取原创 27 层侧身 K2D，按压反馈取自模型发饰。原生小窗用同一批动作采样出的姿态图，不需要 WebGPU。见[制作记录与质检结果](docs/ROWAN.md)。
 
-- **在一个小组件里同时看多台机器（`wnk fleet`）**：在任意需要同屏监控多机的电脑上，复制 `templates/fleet.example.json` 到本机 `~/.config/workstation-net-kit/fleet.json`，填入各机器的 SSH 别名。`wnk fleet --gate` 和 macOS / Linux / Windows 原生小组件会自动并发拉取所有机器的状态。
+### 第 5 步：连接设备与单台修复（可选）
+
+点猫猫即可连接、核对故障、更换外观。下图是隔离数据渲染的原生面板，不代表当前设备状态。
+
+<img src="assets/ward-shore.png" alt="猫猫首页：点光点选中模拟故障设备" width="332" /> <img src="assets/ward-inside.png" alt="点设置后，原窗口直接显示六项读数和四个工作区" width="332" />
+
+![四款设备页：一个模拟故障，其他三台正常](assets/ward-devices.png)
+
+- 用 `wnk widget --app --open-fleet` 打开设备页，Windows 用 `.\bin\wnk.cmd widget --app --open-fleet`。先以只读方式添加 SSH 别名，需要修复时在被协助的电脑开启协助并核对设备码。无需复制节点或密码。详见[跨平台部署和撤回授权](docs/DEVICES.zh-CN.md)。
+- 点「一键连接」检查本机与已登记的设备。不必重新添加原设备，不会扫描陌生主机或开启修复权限。
+- 只有一台可处理时点「一键修复」；有多台时先点选设备名再点「一键修复」。核对设备名与影响后点「确认修复」，只会尝试启动明确停止的受管服务，或从已核对的本机快照恢复超时、失败的设置。其他问题显示手动处理提示。复查的是本机状态，不代表已验证公网出口。
+- 设备清单默认在本机 `~/.config/workstation-net-kit/fleet.json`，也可参考 [四台设备示例](templates/fleet.example.json)。原生窗先显示本机再补齐其他设备，`wnk fleet --progress` 提供逐行结果；`--gate` 仍按最终报告判定。
 - **局域网优先 / Tailscale 回落 SSH（`wnk mesh`）**：如果还没有其他工具管理 `~/.ssh/config`，复制 `templates/peers.example.conf` 到 `~/.config/workstation-net-kit/peers.conf` 后执行：
   ```bash
   wnk mesh init-key --name macbook
