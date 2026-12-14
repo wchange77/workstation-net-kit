@@ -74,197 +74,218 @@ window.wnk-transparent {
 }
 .wnk-transparent button label {
     margin: 1px 0;
-    transition: margin 140ms cubic-bezier(0.18,0.75,0.28,1.25);
+    transition: margin 120ms ease-out;
 }
 .wnk-transparent button:hover label { margin: 0 0 2px; }
 .wnk-transparent button:active label { margin: 2px 0 0; }
 .wnk-transparent button:focus, .wnk-mascot:focus {
-    outline: 2px solid #89eedb;
+    outline: 2px solid #417cdd;
     outline-offset: -2px;
 }
-.wnk-transparent button:active { box-shadow: inset 0 2px rgba(0, 0, 0, 0.22); }
-.wnk-transparent button:disabled { color: #b2c9d5; background-color: #26394a; }
+.wnk-transparent button:active { box-shadow: inset 0 1px rgba(0, 0, 0, 0.22); }
+.wnk-transparent button:disabled { color: #8a857e; background-color: transparent; }
 .wnk-transparent button.wnk-actor-picker {
-    padding: 0; min-height: 18px; min-width: 19px; border: 1px solid #75bdbb;
-    border-radius: 10px; color: white; background-color: #1d3e4d;
+    padding: 0; min-height: 18px; min-width: 19px; border: 1px solid rgba(242, 239, 233, 0.22);
+    border-radius: 999px; color: #f2efe9; background-color: #232220;
 }
 .wnk-bubble {
-    background-color: rgba(11, 34, 45, 0.96);
-    color: #eef8f6;
-    border-radius: 10px;
-    border: 1px solid rgba(125, 225, 211, 0.55);
-    padding: 4px 10px;
+    background-color: rgba(35, 34, 32, 0.96);
+    color: #f2efe9;
+    border-radius: 12px;
+    border: 1px solid rgba(242, 239, 233, 0.14);
+    padding: 5px 10px;
     font-size: 11px;
 }
 .wnk-pill-btn {
-    background-color: rgba(17, 24, 39, 0.92);
-    color: #f8fafc;
-    border-radius: 14px;
-    border: 1px solid rgba(52, 211, 153, 0.65);
+    background-color: rgba(35, 34, 32, 0.96);
+    color: #f2efe9;
+    border-radius: 999px;
+    border: 1px solid rgba(242, 239, 233, 0.16);
     padding: 4px 11px;
-    font-family: monospace;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
     min-height: 0;
     min-width: 0;
 }
 .wnk-pill-btn:hover {
-    background-color: rgba(30, 41, 59, 0.96);
+    background-color: rgba(48, 46, 43, 0.98);
 }
 .wnk-pill-warn {
-    border-color: rgba(245, 158, 11, 0.8);
+    border-color: rgba(234, 107, 23, 0.72);
 }
 .wnk-pill-alert {
-    border-color: rgba(244, 63, 94, 0.85);
+    border-color: rgba(217, 31, 55, 0.85);
 }
 .wnk-round-btn {
-    background-color: rgba(30, 41, 59, 0.88);
-    color: #f1f5f9;
-    border-radius: 12px;
-    border: 1px solid rgba(148, 163, 184, 0.4);
+    background-color: rgba(35, 34, 32, 0.96);
+    color: #f2efe9;
+    border-radius: 999px;
+    border: 1px solid rgba(242, 239, 233, 0.16);
     padding: 2px 3px;
     font-size: 11px;
     min-height: 24px;
     min-width: 24px;
 }
 .wnk-round-btn:hover {
-    background-color: rgba(51, 65, 85, 0.95);
+    background-color: rgba(48, 46, 43, 0.98);
 }
+/* Cindy Quota-Tray Solid Warm Charcoal (Linux blur-free native fallback) */
 .wnk-card-shell {
-    background-image: linear-gradient(135deg, #303230 0%, #242726 48%, #202222 100%);
-    border-radius: 18px; color: #e6e4e0;
+    background-image: linear-gradient(135deg, #312924 0%, #232220 45%, #1e1d1c 100%);
+    border-radius: 20px;
+    border: 1px solid rgba(242, 239, 233, 0.12);
+    color: #f2efe9;
 }
-.wnk-card-shell.sea-0 { background-image: linear-gradient(135deg, #202e34, #202222 55%); }
-.wnk-card-shell.sea-2 { background-image: linear-gradient(135deg, #2b3340, #202222 55%); }
-.wnk-card-shell.sea-3 { background-image: linear-gradient(135deg, #3d3126, #202222 55%); }
-.wnk-card-shell.sea-4 { background-image: linear-gradient(135deg, #312737, #202222 55%); }
-.tide-logo { font-size:14px; font-weight:700; color:#f0efeb; }
-.tide-headline { color:#f0efeb; font-size:25px; font-weight:700; }
-.tide-title,.tide-ink { color:#eeefeb; font-weight:600; font-size:13px; }
-.tide-low { color:#abb3af; font-size:11.5px; }
-.tide-note { color:#c8ccc9; font-size:12.5px; }
-.tide-ok { color:#96decc; font-size:12.5px; font-weight:600; }
-.tide-alert { color:#ffa078; }
-.tide-warn { color:#e6be85; }
-.tide-rule { background:#363a38; }
+.wnk-card-shell.sea-0 { background-image: linear-gradient(135deg, #2d2926 0%, #232220 48%, #1e1d1c 100%); }
+.wnk-card-shell.sea-2 { background-image: linear-gradient(135deg, #2b2c30 0%, #232220 48%, #1e1d1c 100%); }
+.wnk-card-shell.sea-3 { background-image: linear-gradient(135deg, #342a22 0%, #232220 48%, #1e1d1c 100%); }
+.wnk-card-shell.sea-4 { background-image: linear-gradient(135deg, #2f2a2e 0%, #232220 48%, #1e1d1c 100%); }
+/* Cindy Quota-Tray Light Mode (Warm Paper) */
+.wnk-card-shell.cindy-light {
+    background-image: linear-gradient(135deg, #f5eee5 0%, #eceae4 48%, #e7e5e0 100%);
+    border: 1px solid rgba(38, 34, 28, 0.12);
+    color: #26221c;
+}
+.tide-logo { font-size: 14px; font-weight: 500; color: #f2efe9; }
+.tide-headline { color: #f2efe9; font-size: 24px; font-weight: 600; }
+.tide-title, .tide-ink { color: #f2efe9; font-weight: 500; font-size: 12.5px; }
+.tide-low { color: #a8a39b; font-size: 11px; }
+.tide-note { color: #cec9c1; font-size: 12px; }
+.tide-ok { color: #2aae5b; font-size: 12px; font-weight: 500; }
+.tide-alert { color: #f87171; }
+.tide-warn { color: #f3a115; }
+.tide-rule { background: rgba(242, 239, 233, 0.10); }
+.cindy-light .tide-logo, .cindy-light .tide-headline, .cindy-light .tide-title, .cindy-light .tide-ink { color: #26221c; }
+.cindy-light .tide-low { color: #757068; }
+.cindy-light .tide-note { color: #545049; }
+.cindy-light .tide-ok { color: #177c3c; }
+.cindy-light .tide-alert { color: #d91f37; }
+.cindy-light .tide-warn { color: #c4510e; }
+.cindy-light .tide-rule { background: rgba(38, 34, 28, 0.10); }
 .wnk-transparent button.wnk-optic, .wnk-transparent button.wnk-optic:disabled,
 .wnk-transparent button.wnk-optic:active {
-    border:0; padding:0; margin:0; box-shadow:none; background-image:none;
-    background-color:transparent; color:#b8b5af; font-size:12px; min-height:0; min-width:0;
+    border: 0; padding: 0; margin: 0; box-shadow: none; background-image: none;
+    background-color: transparent; color: #beb9b0; font-size: 12px; min-height: 0; min-width: 0;
+    border-radius: 999px;
 }
-.wnk-transparent button.wnk-optic label { margin:0; }
-.wnk-transparent button.wnk-optic:active label { margin:1px 0 0; }
-.wnk-transparent button.wnk-optic:disabled { color:#9b9793; }
-.wnk-transparent button.wnk-optic.tide-white { color:#232321; font-size:12px; font-weight:600; }
-.wnk-transparent button.wnk-optic.tide-solid { background-color:#9ddacc; border-radius:11px; }
-.tide-selected { background-color:rgba(177,223,210,.05); border-radius:9px; }
-.tide-fault-row { background-color:rgba(255,157,114,.07); border-radius:9px; }
-.wnk-sub { color:#b5b1ac; font-size:11px; }
+.cindy-light button.wnk-optic { color: #58544c; }
+.wnk-transparent button.wnk-optic label { margin: 0; }
+.wnk-transparent button.wnk-optic:active label { margin: 1px 0 0; }
+.wnk-transparent button.wnk-optic:disabled { color: #7e7a74; }
+.wnk-transparent button.wnk-optic.tide-white { color: #151515; font-size: 12px; font-weight: 600; }
+.wnk-transparent button.wnk-optic.tide-dark-cta { color: #ffffff; font-size: 12px; font-weight: 600; }
+.wnk-transparent button.wnk-optic.tide-solid.tide-white { background-color: #f2efe9; border-radius: 999px; }
+.wnk-transparent button.wnk-optic.tide-solid.tide-dark-cta { background-color: #1f1e1c; border-radius: 999px; }
+.tide-row-tile { background-color: rgba(242, 239, 233, 0.05); border: 1px solid rgba(242, 239, 233, 0.08); border-radius: 12px; }
+.tide-selected { background-color: rgba(242, 239, 233, 0.11); border: 1px solid rgba(65, 124, 221, 0.58); border-radius: 12px; }
+.tide-fault-row { background-color: rgba(248, 113, 113, 0.10); border: 1px solid rgba(248, 113, 113, 0.45); border-radius: 12px; }
+.cindy-light .tide-row-tile { background-color: rgba(255, 255, 255, 0.58); border: 1px solid rgba(38, 34, 28, 0.09); border-radius: 12px; }
+.cindy-light .tide-selected { background-color: rgba(255, 255, 255, 0.90); border: 1px solid rgba(65, 124, 221, 0.65); border-radius: 12px; }
+.cindy-light .tide-fault-row { background-color: rgba(217, 31, 55, 0.09); border: 1px solid rgba(217, 31, 55, 0.40); border-radius: 12px; }
+.wnk-sub { color: #a8a39b; font-size: 11px; }
 .wnk-notice-ok {
-    background-color: rgba(16, 185, 129, 0.18);
-    border: 1px solid rgba(52, 211, 153, 0.45);
-    border-radius: 8px;
+    background-color: rgba(42, 174, 91, 0.16);
+    border: 1px solid rgba(42, 174, 91, 0.40);
+    border-radius: 10px;
     padding: 5px 9px;
-    color: #e2e8f0;
+    color: #f2efe9;
     font-size: 10.5px;
 }
 .wnk-notice-err {
-    background-color: rgba(245, 158, 11, 0.18);
-    border: 1px solid rgba(251, 191, 36, 0.55);
-    border-radius: 8px;
+    background-color: rgba(234, 107, 23, 0.16);
+    border: 1px solid rgba(234, 107, 23, 0.48);
+    border-radius: 10px;
     padding: 5px 9px;
     color: #fef3c7;
     font-size: 10.5px;
 }
 .wnk-host-card {
-    background-image: linear-gradient(135deg, #33312e, #2e2d2c);
-    border-radius: 13px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
+    background-color: #1f1f1f;
+    border-radius: 12px;
+    border: 1px solid rgba(242, 239, 233, 0.10);
     padding: 8px 10px;
 }
+.cindy-light .wnk-host-card {
+    background-color: #fdfdf8;
+    border: 1px solid rgba(38, 34, 28, 0.09);
+}
 .wnk-host-card-err {
-    border-color: rgba(244, 63, 94, 0.65);
+    border-color: rgba(217, 31, 55, 0.65);
 }
 .wnk-host-name {
-    color: #f8fafc;
+    color: #f2efe9;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
 }
+.cindy-light .wnk-host-name { color: #26221c; }
 .wnk-host-meta {
-    color: #94a3b8;
+    color: #a8a39b;
     font-family: monospace;
     font-size: 10px;
 }
 .wnk-chip-ok {
-    background-color: rgba(16, 185, 129, 0.2);
-    color: #34d399;
-    border-radius: 8px;
-    padding: 2px 6px;
+    background-color: rgba(42, 174, 91, 0.18);
+    color: #2aae5b;
+    border-radius: 999px;
+    padding: 2px 7px;
     font-size: 10px;
     font-weight: 600;
 }
 .wnk-chip-warn {
-    background-color: rgba(245, 158, 11, 0.2);
-    color: #fbbf24;
-    border-radius: 8px;
-    padding: 2px 6px;
+    background-color: rgba(234, 107, 23, 0.18);
+    color: #f3a115;
+    border-radius: 999px;
+    padding: 2px 7px;
     font-size: 10px;
     font-weight: 600;
 }
 .wnk-chip-err {
-    background-color: rgba(244, 63, 94, 0.22);
-    color: #fb7185;
-    border-radius: 8px;
-    padding: 2px 6px;
+    background-color: rgba(217, 31, 55, 0.18);
+    color: #f87171;
+    border-radius: 999px;
+    padding: 2px 7px;
     font-size: 10px;
     font-weight: 600;
 }
 .wnk-chip-muted {
-    background-color: rgba(148, 163, 184, 0.16);
-    color: #cbd5e1;
-    border-radius: 8px;
-    padding: 2px 6px;
+    background-color: rgba(242, 239, 233, 0.10);
+    color: #beb9b0;
+    border-radius: 999px;
+    padding: 2px 7px;
     font-size: 10px;
     font-weight: 600;
 }
-.wnk-issue {
-    color: #fbbf24;
-    font-size: 10px;
-}
+.wnk-issue { color: #f3a115; font-size: 10px; }
 .wnk-action-primary {
-    background-color: #7de1d3;
-    color: #0c2732;
-    border-radius: 7px;
-    border: 1px solid #7de1d3;
-    padding: 3px 9px;
+    background-color: #f2efe9;
+    color: #151515;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    padding: 4px 11px;
     font-size: 10.5px;
     font-weight: 600;
     min-height: 0;
 }
-.wnk-action-primary:hover {
-    background-color: #a8f5e8;
-}
+.wnk-action-primary:hover { background-color: #ffffff; }
 .wnk-action-secondary {
-    background-color: rgba(51, 65, 85, 0.85);
-    color: #f1f5f9;
-    border-radius: 7px;
-    border: 1px solid rgba(148, 163, 184, 0.4);
-    padding: 3px 9px;
+    background-color: rgba(242, 239, 233, 0.08);
+    color: #f2efe9;
+    border-radius: 999px;
+    border: 1px solid rgba(242, 239, 233, 0.14);
+    padding: 4px 11px;
     font-size: 10.5px;
-    font-weight: 600;
+    font-weight: 500;
     min-height: 0;
 }
 .wnk-link-btn {
     background-color: transparent;
-    color: #94a3b8;
+    color: #a8a39b;
     border: none;
     padding: 2px 6px;
     font-size: 11px;
     min-height: 0;
 }
-.wnk-link-btn:hover {
-    color: #f8fafc;
-}
+.wnk-link-btn:hover { color: #f2efe9; }
 """
 
 
@@ -623,8 +644,10 @@ class LinuxWardWindow(Gtk.Window):
         self._owner = self._browser = self._panel_deadline = None
         self._known_issues = set()
         self.header_actor = 1
+        self.is_light_theme = False
         self.is_pet_mode = not preview
         self.is_pinned = not preview
+        self._indicator = None
         self.active_tab = 0
         self.is_refreshing = False
         self.is_doctor_refreshing = False
@@ -704,6 +727,7 @@ class LinuxWardWindow(Gtk.Window):
 
         self._rebuild_view()
         self._position_window(initial=True)
+        self._setup_tray_indicator()
 
         self.connect("map", self._visibility_changed)
         self.connect("unmap", self._visibility_changed)
@@ -722,6 +746,8 @@ class LinuxWardWindow(Gtk.Window):
                     self.is_pet_mode = data["pet_mode"]
                 if isinstance(data.get("pinned"), bool):
                     self.is_pinned = data["pinned"]
+                if isinstance(data.get("light_theme"), bool):
+                    self.is_light_theme = data["light_theme"]
                 actor = data.get("header_actor")
                 if type(actor) is int and 0 <= actor < len(ACTORS):
                     self.header_actor = actor
@@ -734,7 +760,8 @@ class LinuxWardWindow(Gtk.Window):
             prefs = json.loads(self.prefs_path.read_text(encoding="utf-8-sig")) if self.prefs_path.exists() else {}
             if not isinstance(prefs, dict):
                 return
-            prefs.update(pet_mode=self.is_pet_mode, pinned=self.is_pinned, header_actor=self.header_actor)
+            prefs.update(pet_mode=self.is_pet_mode, pinned=self.is_pinned,
+                         light_theme=self.is_light_theme, header_actor=self.header_actor)
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.prefs_path.parent, delete=False) as out:
                 json.dump(prefs, out, indent=2)
                 out.write("\n")
@@ -879,10 +906,63 @@ class LinuxWardWindow(Gtk.Window):
             return True
         return False
 
+    def _toggle_theme(self, *_args) -> None:
+        self.is_light_theme = not self.is_light_theme
+        self._prior_report = None
+        self._save_prefs()
+        self._update_ui()
+
+    def _setup_tray_indicator(self) -> None:
+        """Optional Linux click-triggered AppIndicator tray (Cindy Linux convention). No hard deps."""
+        if __name__ == "ward_smoke" or self.preview:
+            return
+        ind_mod = None
+        for mod_name, ver in (("AyatanaAppIndicator3", "0.1"), ("AppIndicator3", "0.1")):
+            try:
+                gi.require_version(mod_name, ver)
+                ind_mod = getattr(__import__("gi.repository", fromlist=[mod_name]), mod_name)
+                break
+            except Exception:
+                continue
+        if ind_mod is None:
+            return
+        try:
+            ind = ind_mod.Indicator.new(
+                "workstation-net-kit-ward",
+                "network-workgroup-symbolic",
+                ind_mod.IndicatorCategory.APPLICATION_STATUS,
+            )
+            ind.set_status(ind_mod.IndicatorStatus.ACTIVE)
+            menu = Gtk.Menu()
+            def toggle_tray(*_):
+                if self.get_visible():
+                    self.hide()
+                else:
+                    if self.is_pet_mode:
+                        self.toggle_mode()
+                    self.show_all()
+                    self.present()
+            for label, cb in (
+                ("展开 / 收起巡线台", toggle_tray),
+                ("立即刷新状态", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh())),
+                ("切换 暖纸 / 暖炭 主题", self._toggle_theme),
+                ("环境与一键安装", lambda *_: (self.show_all(), self.open_setup_tab())),
+                ("退出 WardWidget", lambda *_: Gtk.main_quit()),
+            ):
+                item = Gtk.MenuItem(label=label)
+                item.connect("activate", cb)
+                menu.append(item)
+            menu.show_all()
+            ind.set_menu(menu)
+            self._indicator = ind
+        except Exception:
+            self._indicator = None
+
     def _show_context_menu(self, ev) -> None:
         menu = Gtk.Menu()
         items = [
             ("展开 / 切回萌宠模式", lambda *_: self.toggle_mode()),
+            ("切换 暖纸 / 暖炭 主题", self._toggle_theme),
             ("环境与一键安装", lambda *_: self.open_setup_tab()),
             ("立即刷新状态", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh())),
             ("切换置顶" + (" ✓" if self.is_pinned else ""), lambda *_: self.toggle_pin()),
@@ -1158,6 +1238,7 @@ class LinuxWardWindow(Gtk.Window):
         detail = self._detail = Gtk.Fixed()
         shell.put(detail, 0, 243)
         self._caption = text(detail, "", "tide-title", 19, 6, 120)
+        self._theme_btn = button(detail, "切换主题", 210, 0, 76, 28, self._toggle_theme)
         self._return = button(detail, "返回", 296, 0, 44, 28, self._back_home)
         self._graph = Gtk.Image()
         detail.put(self._graph, 130, 4)
@@ -1184,7 +1265,7 @@ class LinuxWardWindow(Gtk.Window):
         self._impact.set_lines(3)
         self._dock_cancel = button(detail, "取消", 165, 146, 64, 34, self._cancel_repair)
         self._dock_confirm = button(detail, "确认修复", 236, 146, 101, 34, self._confirm_repair)
-        self._dock_confirm._optic.set(3, 0xffc4a6)
+        self._dock_confirm._optic.set(3, 0xd91f37)
         rule = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
         rule.set_size_request(322, 1)
         rule.get_style_context().add_class("tide-rule")
@@ -1212,7 +1293,7 @@ class LinuxWardWindow(Gtk.Window):
         self._body_box.set_margin_end(16)
         self._setup.add(self._body_box)
         self._inside.pack_start(self._setup, True, True, 0)
-        for child in (self._device_view, self._setup, self._looks, self._return, self._impact, self._log,
+        for child in (self._device_view, self._setup, self._looks, self._theme_btn, self._return, self._impact, self._log,
                       self._dock_cancel, self._dock_confirm, self._detail, self._graph, self._message):
             child.show_all()
             child.set_no_show_all(True)
@@ -1695,7 +1776,8 @@ class LinuxWardWindow(Gtk.Window):
     def _mount_panel(self, child, WebKit2, port, section):
         if child is not self._owner or child.poll() is not None:
             return False
-        url = f"http://127.0.0.1:{port}/?panel=1&role={self.header_actor}#{section}"
+        mode = "light" if self.is_light_theme else "dark"
+        url = f"http://127.0.0.1:{port}/?panel=1&role={self.header_actor}&mode={mode}#{section}"
 
         def policy(view, decision, kind):
             if kind == WebKit2.PolicyDecisionType.RESPONSE:
@@ -1729,7 +1811,7 @@ class LinuxWardWindow(Gtk.Window):
             view.connect("load-failed", failed)
             view.connect("web-process-terminated", failed)
             view.connect("load-changed", loaded)
-            view.set_background_color(Gdk.RGBA(.125, .133, .133, 1))
+            view.set_background_color(Gdk.RGBA(.949, .949, .929, 1) if self.is_light_theme else Gdk.RGBA(.094, .094, .094, 1))
             self._inside.pack_start(view, True, True, 0)
             self._message.hide()
             view.show()
@@ -1753,14 +1835,13 @@ class LinuxWardWindow(Gtk.Window):
         took = host.get("elapsed_ms") or 0
         delay = "—" if not host.get("reachable") else f"{took} ms" if took < 1000 else f"{took/1000:.2f} s"
         row = Gtk.Box(spacing=9)
-        row.set_size_request(324, 41)
-        if picked:
-            row.get_style_context().add_class("tide-fault-row" if value == 3 else "tide-selected")
+        row.set_size_request(324, 39)
+        row.get_style_context().add_class("tide-fault-row" if picked and value == 3 else "tide-selected" if picked else "tide-row-tile")
         # Do not depend on a particular desktop theme shipping laptop icons.
         canvas = cairo.ImageSurface(cairo.FORMAT_ARGB32, 14, 14)
         ctx = cairo.Context(canvas)
-        ctx.set_source_rgb(*((1., .63, .47) if value == 3 else (.57, .85, .78)
-                             if picked and value == 1 else (.69, .73, .71)))
+        ctx.set_source_rgb(*((.97, .44, .44) if value == 3 else (.95, .63, .08) if value == 2 else
+                             (.165, .682, .357) if value == 1 else (.66, .64, .61)))
         ctx.set_line_width(1)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
         if host.get("platform") == "linux":
@@ -1822,10 +1903,12 @@ class LinuxWardWindow(Gtk.Window):
         busy = self._repair_proc is not None
         ready = self._repair_phase == "ready"
         can_repair = any(self._eligible(h) for h in hosts)
-        tint = (0x87c8d2, 0x9ddacc, 0x9ec8ef, 0xecd09e, 0xcbbee9)[self.header_actor]
+        tint = (0x417cdd, 0xf2efe9, 0x2aae5b, 0xea6b17, 0x7a9dff)[self.header_actor]
+        sc_shell = self._shell.get_style_context()
         for i in range(len(ACTORS)):
-            self._shell.get_style_context().remove_class(f"sea-{i}")
-        self._shell.get_style_context().add_class(f"sea-{self.header_actor}")
+            sc_shell.remove_class(f"sea-{i}")
+        sc_shell.add_class(f"sea-{self.header_actor}")
+        (sc_shell.add_class if self.is_light_theme else sc_shell.remove_class)("cindy-light")
         self._avatar_key.set_tooltip_text(ACTORS[self.header_actor] + " · 外观")
         self._card_sub.set_text(f"{len(hosts)} 台设备 · {self.last_updated_text}" if complete else
                                 f"{len(hosts)} 台已返回" if hosts else "正在读取本机状态…" if self.is_refreshing else "请重新连接")
@@ -1841,8 +1924,10 @@ class LinuxWardWindow(Gtk.Window):
         self._dock_repair.set_tooltip_text("预检并修复选中的设备" if can_repair else
                                             "离线、只读或需人工检查的设备不可自动修复" if alert else "当前无需修复")
         lead = not busy and not can_repair and not self.is_refreshing
-        self._dock_connect._optic.set(3 if lead else 2, tint if lead else 0xffffff)
-        self._dock_repair._optic.set(3 if can_repair else 2, 0xffc4a6 if can_repair else 0xffffff)
+        cta_bg = 0x1f1e1c if self.is_light_theme else 0xf2efe9
+        bare_tint = 0x26221c if self.is_light_theme else 0xf2efe9
+        self._dock_connect._optic.set(1 if lead else 2, cta_bg if lead else bare_tint)
+        self._dock_repair._optic.set(3 if can_repair else 2, 0xd91f37 if can_repair else bare_tint)
 
         if self._prior_report is not self.report or len(self._devices.get_children()) != len(hosts):
             self._prior_report = self.report
@@ -1871,13 +1956,15 @@ class LinuxWardWindow(Gtk.Window):
         if self._history_open:
             self._draw_checks()
         if self._looks_open:
+            pick_sel = 0xdedbd4 if self.is_light_theme else 0x353432
             for i, key in enumerate(self._looks.get_children()):
-                key._optic.set(3 if i == self.header_actor else 2, 0x343b38 if i == self.header_actor else 0xffffff)
+                key._optic.set(3 if i == self.header_actor else 2, pick_sel if i == self.header_actor else bare_tint)
         detail = bool(busy or self._history_open or self._looks_open)
         self._device_view.set_visible(not detail)
         self._detail.set_visible(detail)
         self._caption.set_text("确认修复" if ready else "修复设备" if busy else "外观" if self._looks_open else "最近检查")
         self._looks.set_visible(self._looks_open)
+        self._theme_btn.set_visible(self._looks_open)
         self._return.set_visible(not busy)
         self._impact.set_visible(busy)
         self._impact.set_text(self._result if busy else "")
@@ -1897,6 +1984,11 @@ class LinuxWardWindow(Gtk.Window):
     def _update_ui(self) -> None:
         mood = self.current_mood()
         badge = self.compact_badge_text()
+        if self._indicator is not None:
+            try:
+                self._indicator.set_label(f" {badge}", "")
+            except Exception:
+                pass
 
         if self.is_pet_mode:
             if self._bubble_lbl is not None:

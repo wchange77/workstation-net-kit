@@ -135,7 +135,11 @@ namespace WorkstationNetKit
 
         private bool _isPetMode = true;
         private bool _isPinned = true;
+        private bool _isLightTheme = false;
         private bool _isWindowVisible = true;
+        private bool _openedByHover = false;
+        private DispatcherTimer _hoverOpenTimer;
+        private DispatcherTimer _hoverCloseTimer;
         private bool _isRefreshing = false;
         private int _probeGeneration;
         private bool _isDoctorRefreshing = false;
@@ -269,7 +273,16 @@ namespace WorkstationNetKit
                 Canvas pet = _isPetMode ? _petCanvas : _headerMascotCanvas;
                 SetGaze(e.GetPosition(pet), pet.Width);
             };
-            MouseLeave += delegate { _gaze = new WpfPoint(); };
+            MouseLeave += delegate {
+                _gaze = new WpfPoint();
+                if (_openedByHover && _repair == null && !_showSettings && !_showLooks && _hoverCloseTimer != null) {
+                    _hoverCloseTimer.Stop();
+                    _hoverCloseTimer.Start();
+                }
+            };
+            MouseEnter += delegate {
+                if (_hoverCloseTimer != null) _hoverCloseTimer.Stop();
+            };
 
             _petResetTimer = new DispatcherTimer();
             _petResetTimer.Interval = TimeSpan.FromSeconds(3.2);
@@ -361,6 +374,7 @@ namespace WorkstationNetKit
                     {
                         if (obj.ContainsKey("pet_mode") && obj["pet_mode"] is bool) _isPetMode = (bool)obj["pet_mode"];
                         if (obj.ContainsKey("pinned") && obj["pinned"] is bool) _isPinned = (bool)obj["pinned"];
+                        if (obj.ContainsKey("light_theme") && obj["light_theme"] is bool) _isLightTheme = (bool)obj["light_theme"];
                         if (obj.ContainsKey("header_actor") && obj["header_actor"] is int)
                         {
                             int saved = (int)obj["header_actor"];
@@ -385,6 +399,7 @@ namespace WorkstationNetKit
                 if (obj == null) return;
                 obj["pet_mode"] = _isPetMode;
                 obj["pinned"] = _isPinned;
+                obj["light_theme"] = _isLightTheme;
                 obj["header_actor"] = _headerActor;
                 string pending = _prefsPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 File.WriteAllText(pending, ser.Serialize(obj), new UTF8Encoding(false));
@@ -406,43 +421,43 @@ namespace WorkstationNetKit
 
         private WpfColor MoodWpfColor(string mood)
         {
-            if (mood == "happy") return WpfColor.FromRgb(40, 205, 142);
-            if (mood == "warn") return WpfColor.FromRgb(245, 158, 11);
-            if (mood == "alert") return WpfColor.FromRgb(244, 63, 94);
-            return WpfColor.FromRgb(56, 189, 248);
+            if (mood == "happy") return WpfColor.FromRgb(42, 174, 91);   // Cindy #2AAE5B
+            if (mood == "warn") return WpfColor.FromRgb(234, 107, 23);   // Cindy #EA6B17
+            if (mood == "alert") return WpfColor.FromRgb(217, 31, 55);   // Cindy #D91F37
+            return WpfColor.FromRgb(65, 124, 221);                       // Cindy #417CDD
         }
 
         private System.Drawing.Color MoodDrawColor(string mood)
         {
-            if (mood == "happy") return System.Drawing.Color.FromArgb(255, 16, 185, 129);
-            if (mood == "warn") return System.Drawing.Color.FromArgb(255, 245, 158, 11);
-            if (mood == "alert") return System.Drawing.Color.FromArgb(255, 244, 63, 94);
-            return System.Drawing.Color.FromArgb(255, 56, 189, 248);
+            if (mood == "happy") return System.Drawing.Color.FromArgb(255, 42, 174, 91);
+            if (mood == "warn") return System.Drawing.Color.FromArgb(255, 234, 107, 23);
+            if (mood == "alert") return System.Drawing.Color.FromArgb(255, 217, 31, 55);
+            return System.Drawing.Color.FromArgb(255, 65, 124, 221);
         }
 
         private DrawIcon BuildStatusIcon(string mood)
         {
-            using (Bitmap bmp = new Bitmap(16, 16))
+            using (Bitmap bmp = new Bitmap(32, 32))
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 g.Clear(System.Drawing.Color.Transparent);
-                using (SolidBrush br = new SolidBrush(MoodDrawColor(mood)))
+                // Cindy geometric matte-charcoal ward emblem with live status dot
+                using (SolidBrush bg = new SolidBrush(System.Drawing.Color.FromArgb(255, 35, 34, 32)))
+                    g.FillEllipse(bg, 2, 2, 27, 27);
+                using (System.Drawing.Pen ring = new System.Drawing.Pen(System.Drawing.Color.FromArgb(215, 242, 239, 233), 1.8f))
+                    g.DrawEllipse(ring, 3, 3, 25, 25);
+                using (SolidBrush star = new SolidBrush(System.Drawing.Color.FromArgb(255, 242, 239, 233)))
                 {
-                    g.FillEllipse(br, 1, 2, 13, 12);
-                    // Cute tiny cat ears on tray icon
-                    g.FillPolygon(br, new System.Drawing.Point[] {
-                        new System.Drawing.Point(2, 6), new System.Drawing.Point(2, 1), new System.Drawing.Point(6, 3)
-                    });
-                    g.FillPolygon(br, new System.Drawing.Point[] {
-                        new System.Drawing.Point(14, 6), new System.Drawing.Point(14, 1), new System.Drawing.Point(10, 3)
+                    g.FillPolygon(star, new System.Drawing.PointF[] {
+                        new System.Drawing.PointF(15.5f, 7.5f), new System.Drawing.PointF(17.8f, 13.2f),
+                        new System.Drawing.PointF(23.5f, 15.5f), new System.Drawing.PointF(17.8f, 17.8f),
+                        new System.Drawing.PointF(15.5f, 23.5f), new System.Drawing.PointF(13.2f, 17.8f),
+                        new System.Drawing.PointF(7.5f, 15.5f), new System.Drawing.PointF(13.2f, 13.2f)
                     });
                 }
-                using (SolidBrush eye = new SolidBrush(System.Drawing.Color.White))
-                {
-                    g.FillEllipse(eye, 4, 6, 3, 3);
-                    g.FillEllipse(eye, 9, 6, 3, 3);
-                }
+                using (SolidBrush dot = new SolidBrush(MoodDrawColor(mood)))
+                    g.FillEllipse(dot, 20, 2, 10, 10);
                 IntPtr hIcon = bmp.GetHicon();
                 try
                 {
@@ -457,15 +472,47 @@ namespace WorkstationNetKit
 
         private void BuildTrayIcon()
         {
+            _hoverOpenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            _hoverOpenTimer.Tick += delegate
+            {
+                _hoverOpenTimer.Stop();
+                if (_trayIcon == null || !_trayIcon.Visible || _isWindowVisible) return;
+                _openedByHover = true;
+                if (_isPetMode) { _isPetMode = false; BuildContent(); }
+                ApplyModeLayout(true);
+                Show();
+                _isWindowVisible = true;
+                UpdateUI();
+                _animTimer.IsEnabled = SystemParameters.ClientAreaAnimation;
+                ReschedulePoll();
+            };
+            _hoverCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(360) };
+            _hoverCloseTimer.Tick += delegate
+            {
+                _hoverCloseTimer.Stop();
+                if (_openedByHover && !IsMouseOver && _repair == null && !_showSettings && !_showLooks)
+                    HideToTray();
+            };
+
             _trayIcon = new Forms.NotifyIcon();
             _trayIcon.Icon = BuildStatusIcon("loading");
             _trayIcon.Text = "workstation-net-kit · 巡检中";
             _trayIcon.Visible = true;
+            _trayIcon.MouseMove += delegate
+            {
+                if (_trayIcon != null && _trayIcon.Visible && !_isWindowVisible && !_hoverOpenTimer.IsEnabled)
+                    Dispatcher.BeginInvoke(new Action(delegate { if (!_isWindowVisible) _hoverOpenTimer.Start(); }));
+            };
             _trayIcon.MouseClick += delegate(object s, Forms.MouseEventArgs e)
             {
                 if (e.Button == Forms.MouseButtons.Left)
                 {
-                    Dispatcher.BeginInvoke(new Action(ToggleVisible));
+                    Dispatcher.BeginInvoke(new Action(delegate {
+                        _hoverOpenTimer.Stop();
+                        _hoverCloseTimer.Stop();
+                        if (_openedByHover && _isWindowVisible) { _openedByHover = false; Activate(); }
+                        else { _openedByHover = false; ToggleVisible(); }
+                    }));
                 }
             };
 
@@ -473,6 +520,10 @@ namespace WorkstationNetKit
             _menuMode = new Forms.ToolStripMenuItem("切换 萌宠 / 状态卡片");
             _menuMode.Click += delegate { Dispatcher.BeginInvoke(new Action(ToggleMode)); };
             menu.Items.Add(_menuMode);
+
+            Forms.ToolStripMenuItem itemTheme = new Forms.ToolStripMenuItem("切换 暖纸 / 暖炭 主题");
+            itemTheme.Click += delegate { Dispatcher.BeginInvoke(new Action(ToggleTheme)); };
+            menu.Items.Add(itemTheme);
 
             Forms.ToolStripMenuItem itemRefresh = new Forms.ToolStripMenuItem("立即刷新状态");
             itemRefresh.Click += delegate { Dispatcher.BeginInvoke(new Action(delegate { TriggerRefresh(); TriggerDoctorRefresh(); })); };
@@ -521,16 +572,16 @@ namespace WorkstationNetKit
                 sp.Margin = new Thickness(6);
 
                 _bubbleBorder = new Border();
-                _bubbleBorder.CornerRadius = new CornerRadius(10);
-                _bubbleBorder.Padding = new Thickness(9, 4, 9, 4);
+                _bubbleBorder.CornerRadius = new CornerRadius(12);
+                _bubbleBorder.Padding = new Thickness(10, 5, 10, 5);
                 _bubbleBorder.Margin = new Thickness(0, 0, 0, 4);
-                _bubbleBorder.Background = new SolidColorBrush(WpfColor.FromArgb(230, 20, 28, 42));
-                _bubbleBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(140, 244, 114, 182));
+                _bubbleBorder.Background = new SolidColorBrush(WpfColor.FromArgb(242, 35, 34, 32));
+                _bubbleBorder.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(36, 242, 239, 233));
                 _bubbleBorder.BorderThickness = new Thickness(1);
                 _bubbleBorder.Visibility = Visibility.Hidden;
                 _bubbleText = new TextBlock();
                 _bubbleText.FontSize = 11;
-                _bubbleText.Foreground = System.Windows.Media.Brushes.White;
+                _bubbleText.Foreground = new SolidColorBrush(WpfColor.FromRgb(242, 239, 233));
                 _bubbleText.TextAlignment = TextAlignment.Center;
                 _bubbleText.TextWrapping = TextWrapping.Wrap;
                 _bubbleBorder.Child = _bubbleText;
@@ -561,10 +612,10 @@ namespace WorkstationNetKit
                 pillBtn.Click += delegate { ToggleMode(); };
 
                 _pillVisual = new Border();
-                _pillVisual.CornerRadius = new CornerRadius(12);
+                _pillVisual.CornerRadius = new CornerRadius(14);
                 _pillVisual.Padding = new Thickness(10, 4, 10, 4);
-                _pillVisual.Background = new SolidColorBrush(WpfColor.FromArgb(232, 17, 24, 39));
-                _pillVisual.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(150, 52, 211, 153));
+                _pillVisual.Background = new SolidColorBrush(WpfColor.FromArgb(242, 35, 34, 32));
+                _pillVisual.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(42, 242, 239, 233));
                 _pillVisual.BorderThickness = new Thickness(1);
 
                 StackPanel pillInner = new StackPanel();
@@ -576,13 +627,14 @@ namespace WorkstationNetKit
                 _pillDot.VerticalAlignment = VerticalAlignment.Center;
                 _pillText = new TextBlock();
                 _pillText.FontSize = 11;
-                _pillText.FontWeight = FontWeights.SemiBold;
-                _pillText.Foreground = System.Windows.Media.Brushes.White;
-                _pillText.FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI");
+                _pillText.FontWeight = FontWeights.Medium;
+                _pillText.Foreground = new SolidColorBrush(WpfColor.FromRgb(242, 239, 233));
+                _pillText.FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable, Segoe UI, Microsoft YaHei UI");
                 TextBlock chevron = new TextBlock();
-                chevron.Text = " ▾";
-                chevron.FontSize = 10;
-                chevron.Foreground = new SolidColorBrush(WpfColor.FromRgb(148, 163, 184));
+                chevron.Text = " ›";
+                chevron.FontSize = 11;
+                chevron.FontWeight = FontWeights.Bold;
+                chevron.Foreground = new SolidColorBrush(WpfColor.FromRgb(247, 1, 33));
                 pillInner.Children.Add(_pillDot);
                 pillInner.Children.Add(_pillText);
                 pillInner.Children.Add(chevron);
@@ -796,12 +848,12 @@ namespace WorkstationNetKit
             b.Content = text;
             b.ToolTip = tip;
             AutomationProperties.SetName(b, tip);
-            b.Width = 28;
-            b.Height = 28;
+            b.Width = 26;
+            b.Height = 26;
             b.FontSize = 11;
-            b.Foreground = System.Windows.Media.Brushes.White;
-            b.Background = new SolidColorBrush(WpfColor.FromArgb(200, 30, 41, 59));
-            b.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(110, 148, 163, 184));
+            b.Foreground = new SolidColorBrush(WpfColor.FromRgb(242, 239, 233));
+            b.Background = new SolidColorBrush(WpfColor.FromArgb(242, 35, 34, 32));
+            b.BorderBrush = new SolidColorBrush(WpfColor.FromArgb(38, 242, 239, 233));
             b.BorderThickness = new Thickness(1);
             b.Cursor = Cursors.Hand;
             return b;
@@ -863,6 +915,9 @@ namespace WorkstationNetKit
 
         private void HideToTray()
         {
+            _openedByHover = false;
+            if (_hoverOpenTimer != null) _hoverOpenTimer.Stop();
+            if (_hoverCloseTimer != null) _hoverCloseTimer.Stop();
             CancelRepair();
             CloseInside();
             Hide();

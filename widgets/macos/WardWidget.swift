@@ -166,6 +166,19 @@ final class WardStore: ObservableObject {
             #endif
         }
     }
+    @Published var isLightTheme: Bool = {
+        #if WARD_SMOKE
+        return false
+        #else
+        return UserDefaults.standard.bool(forKey: "wnk.ward.lightTheme")
+        #endif
+    }() {
+        didSet {
+            #if !WARD_SMOKE
+            UserDefaults.standard.set(isLightTheme, forKey: "wnk.ward.lightTheme")
+            #endif
+        }
+    }
     @Published var report: FleetReport?
     @Published var activeID: String?
     @Published var historyOpen = false
@@ -861,7 +874,8 @@ final class WardStore: ObservableObject {
                     self.panelFailed()
                     return
                 }
-                self.insideURL = URL(string:"http://127.0.0.1:\(port)/?panel=1&role=\(self.headerActor)#\(section.rawValue)")
+                let mode = self.isLightTheme ? "light" : "dark"
+                self.insideURL = URL(string:"http://127.0.0.1:\(port)/?panel=1&role=\(self.headerActor)&mode=\(mode)#\(section.rawValue)")
             }
         }
     }
@@ -1183,21 +1197,25 @@ struct WardRootView: View {
     // MARK: - Mode A: Compact Floating Desktop Pet
 
     private var floatingPetView: some View {
-        VStack(spacing: 5) {
+        let isLight = store.isLightTheme
+        let capsuleBg = isLight ? Color(red: 0.973, green: 0.969, blue: 0.953).opacity(0.94) : Color(red: 0.137, green: 0.133, blue: 0.125).opacity(0.94)
+        let capsuleInk = isLight ? Color(red: 0.149, green: 0.133, blue: 0.110).opacity(0.92) : Color(red: 0.949, green: 0.937, blue: 0.914).opacity(0.94)
+        let capsuleBorder = isLight ? Color(red: 0.149, green: 0.133, blue: 0.110).opacity(0.12) : Color(red: 0.949, green: 0.937, blue: 0.914).opacity(0.14)
+        return VStack(spacing: 5) {
             if let bubble = store.petBubbleText {
                 Text(bubble)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(capsuleInk)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(.ultraThinMaterial)
-                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(capsuleBg)
+                            .shadow(color: .black.opacity(0.16), radius: 8, y: 2)
                     )
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.14), lineWidth: 0.75))
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(capsuleBorder, lineWidth: 0.75))
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
             } else {
                 Spacer().frame(height: 24)
             }
@@ -1213,9 +1231,9 @@ struct WardRootView: View {
             .accessibilityLabel("打开巡线台")
             .help("点击打开巡线台，展开后点头像互动")
 
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Button {
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.86)) {
                         store.openCat()
                     }
                 } label: {
@@ -1224,19 +1242,21 @@ struct WardRootView: View {
                             .fill(moodDotColor)
                             .frame(width: 7, height: 7)
                         Text(store.compactBadgeText)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(capsuleInk)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(store.mood == .alert ? Color(red: 0.969, green: 0.004, blue: 0.129) : capsuleInk.opacity(0.5))
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4.5)
+                    .padding(.vertical, 5)
                     .background(
                         Capsule()
-                            .fill(.ultraThinMaterial)
-                            .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
+                            .fill(capsuleBg)
+                            .shadow(color: .black.opacity(0.20), radius: 8, y: 2)
                     )
-                    .overlay(Capsule().stroke(moodDotColor.opacity(0.45), lineWidth: 1))
+                    .overlay(Capsule().stroke(store.mood == .alert ? moodDotColor.opacity(0.6) : capsuleBorder, lineWidth: 0.75))
                 }
                 .buttonStyle(WardPress())
                 .accessibilityLabel("展开设备状态")
@@ -1246,10 +1266,11 @@ struct WardRootView: View {
                     store.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .semibold))
-                        .frame(width: 23, height: 23)
-                        .background(Circle().fill(.ultraThinMaterial))
-                        .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 0.75))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(capsuleInk)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(capsuleBg).shadow(color: .black.opacity(0.16), radius: 5, y: 1))
+                        .overlay(Circle().stroke(capsuleBorder, lineWidth: 0.75))
                 }
                 .buttonStyle(WardPress())
                 .disabled(store.isRefreshing)
@@ -1265,10 +1286,10 @@ struct WardRootView: View {
 
     private var moodDotColor: Color {
         switch store.mood {
-        case .happy: return .green
-        case .warn: return .orange
-        case .alert: return .red
-        case .loading: return .cyan
+        case .happy: return Color(red: 0.165, green: 0.682, blue: 0.357) // Cindy #2AAE5B
+        case .warn: return Color(red: 0.918, green: 0.420, blue: 0.090)  // Cindy #EA6B17
+        case .alert: return Color(red: 0.851, green: 0.122, blue: 0.216) // Cindy #D91F37
+        case .loading: return Color(red: 0.255, green: 0.486, blue: 0.867) // Cindy #417CDD
         }
     }
 
@@ -1366,10 +1387,63 @@ struct WardRootView: View {
 }
 
 @MainActor
+private final class HoverSensorView: NSView {
+    var onEnter: (() -> Void)?
+    var onExit: (() -> Void)?
+    private var tracker: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracker { removeTrackingArea(tracker) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracker = area
+    }
+    override func mouseEntered(with event: NSEvent) { onEnter?() }
+    override func mouseExited(with event: NSEvent) { onExit?() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var panel: NSPanel!
     private let store = WardStore()
+    private var openedByHover = false
+    private var hoveringTray = false
+    private var hoveringPanel = false
+    private var hoverOpenTask: DispatchWorkItem?
+    private var hoverCloseTask: DispatchWorkItem?
+
+    private static func makeTrayIcon(alert: Bool) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            let ring = NSBezierPath(ovalIn: NSRect(x: 2.2, y: 2.2, width: 13.6, height: 13.6))
+            ring.lineWidth = 1.6
+            NSColor.labelColor.setStroke()
+            ring.stroke()
+            let star = NSBezierPath()
+            star.move(to: NSPoint(x: 9, y: 13.2))
+            star.line(to: NSPoint(x: 10.4, y: 10.4))
+            star.line(to: NSPoint(x: 13.2, y: 9))
+            star.line(to: NSPoint(x: 10.4, y: 7.6))
+            star.line(to: NSPoint(x: 9, y: 4.8))
+            star.line(to: NSPoint(x: 7.6, y: 7.6))
+            star.line(to: NSPoint(x: 4.8, y: 9))
+            star.line(to: NSPoint(x: 7.6, y: 10.4))
+            star.close()
+            NSColor.labelColor.setFill()
+            star.fill()
+            if alert {
+                let dot = NSBezierPath(ovalIn: NSRect(x: 12.2, y: 12.2, width: 4.8, height: 4.8))
+                NSColor(red: 0.969, green: 0.004, blue: 0.129, alpha: 1).setFill()
+                dot.fill()
+            }
+            return true
+        }
+        img.isTemplate = !alert
+        return img
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Strict single-instance guard: activate existing instance and terminate duplicate immediately.
@@ -1387,16 +1461,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let btn = statusItem.button {
-            btn.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "WardWidget")
+            btn.image = Self.makeTrayIcon(alert: false)
             btn.title = " …"
             btn.imagePosition = .imageLeading
             btn.action = #selector(togglePanel)
             btn.target = self
+            let sensor = HoverSensorView(frame: btn.bounds)
+            sensor.autoresizingMask = [.width, .height]
+            sensor.onEnter = { [weak self] in self?.handleTrayHover(true) }
+            sensor.onExit = { [weak self] in self?.handleTrayHover(false) }
+            btn.addSubview(sensor)
         }
 
         let host = NSHostingView(rootView: WardRootView(store: store, onHide: { [weak self] in self?.hidePanel() }))
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
+        let panelSensor = HoverSensorView(frame: host.bounds)
+        panelSensor.autoresizingMask = [.width, .height]
+        panelSensor.onEnter = { [weak self] in self?.handlePanelHover(true) }
+        panelSensor.onExit = { [weak self] in self?.handlePanelHover(false) }
+        host.addSubview(panelSensor)
 
         let initialSize = store.panelSize
         panel = WardPanel(
@@ -1409,7 +1493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
@@ -1418,7 +1502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if let screen = NSScreen.main?.visibleFrame {
             let x = sideBySide ? screen.minX + 18 : screen.maxX - initialSize.width - 18
-            let y = store.isPetMode ? (screen.minY + 28) : (screen.maxY - initialSize.height - 22)
+            let y = store.isPetMode ? (screen.minY + 28) : (screen.maxY - initialSize.height - 10)
             panel.setFrameOrigin(NSPoint(x: x, y: y))
         }
 
@@ -1429,8 +1513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onModeChanged = { [weak self] in self?.resizePanel() }
         store.onSummaryChanged = { [weak self] in
             guard let self, let btn = self.statusItem.button else { return }
-            let icon = self.store.mood == .alert ? "exclamationmark.shield.fill" : "pawprint.fill"
-            btn.image = NSImage(systemSymbolName: icon, accessibilityDescription: "巡线台")
+            btn.image = Self.makeTrayIcon(alert: self.store.mood == .alert)
             btn.title = (sideBySide ? " 试 " : " ") + self.store.compactBadgeText
         }
 
@@ -1438,6 +1521,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             name: NSWorkspace.didWakeNotification, object: nil)
         panel.orderFrontRegardless()
         store.start()
+    }
+
+    private func handleTrayHover(_ entered: Bool) {
+        hoveringTray = entered
+        hoverCloseTask?.cancel()
+        hoverOpenTask?.cancel()
+        if entered {
+            guard !panel.isVisible else { return }
+            let task = DispatchWorkItem { [weak self] in
+                guard let self, self.hoveringTray, !self.panel.isVisible else { return }
+                self.openedByHover = true
+                if self.store.isPetMode { self.store.isPetMode = false }
+                self.anchorBelowStatusItem()
+                self.panel.orderFrontRegardless()
+                self.store.setWindowVisible(true)
+            }
+            hoverOpenTask = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: task)
+        } else {
+            scheduleHoverClose()
+        }
+    }
+
+    private func handlePanelHover(_ entered: Bool) {
+        hoveringPanel = entered
+        hoverCloseTask?.cancel()
+        if !entered { scheduleHoverClose() }
+    }
+
+    private func scheduleHoverClose() {
+        guard openedByHover, panel.isVisible, !hoveringTray, !hoveringPanel else { return }
+        guard store.phase == .idle, store.selectedTab == 0, !store.looksOpen else { return }
+        let task = DispatchWorkItem { [weak self] in
+            guard let self, self.openedByHover, !self.hoveringTray, !self.hoveringPanel else { return }
+            guard self.store.phase == .idle, self.store.selectedTab == 0 else { return }
+            self.hidePanel()
+        }
+        hoverCloseTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34, execute: task)
+    }
+
+    private func anchorBelowStatusItem() {
+        let size = store.panelSize
+        guard let btn = statusItem.button, let btnWin = btn.window else { resizePanel(); return }
+        let btnRect = btnWin.convertToScreen(btn.convert(btn.bounds, to: nil))
+        let screen = btnWin.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let x = min(max(screen.minX + 10, btnRect.maxX - size.width), screen.maxX - size.width - 10)
+        let y = min(max(screen.minY + 10, btnRect.minY - size.height - 6), screen.maxY - size.height - 6)
+        panel.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: size), display: true, animate: false)
     }
 
     private func resizePanel() {
@@ -1465,10 +1597,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func togglePanel() {
-        if panel.isVisible {
+        hoverOpenTask?.cancel()
+        hoverCloseTask?.cancel()
+        if panel.isVisible && !openedByHover {
             hidePanel()
         } else {
-            resizePanel()
+            openedByHover = false
+            if store.isPetMode { store.isPetMode = false }
+            anchorBelowStatusItem()
             panel.orderFrontRegardless()
             NSApp.activate(ignoringOtherApps: true)
             store.setWindowVisible(true)
@@ -1476,11 +1612,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func hidePanel() {
+        openedByHover = false
         panel.orderOut(nil)
         store.setWindowVisible(false)
     }
 
     func windowWillClose(_ notification: Notification) {
+        openedByHover = false
         store.setWindowVisible(false)
     }
 }

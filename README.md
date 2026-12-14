@@ -28,7 +28,7 @@ Get the archive for your system from [GitHub Releases](https://github.com/wchang
 | Apple silicon Mac (macOS 13+) | Open `WardWidget.app`. Locally signed, not Apple-notarized. If unavailable under your security policy, use the source build below. Intel Macs should build from source. |
 | Ubuntu / Linux | Run `./widgets/linux/install-linux-widget.sh --launch`. Requires GTK3, PyGObject, Cairo, WebKitGTK 4.1 bindings and a C compiler for optical surfaces. |
 
-Click the cat and choose **Settings** for the in-window overview. Back keeps your selected device. **Connect** and **Repair** stay on the first screen. The [companion design skill](skills/companion-ui-studio/SKILL.md) is a separate authoring resource; it is not required to run the app.
+Click the cat or hover/click the tray icon to open the warm paper/charcoal status panel, and choose **Settings** for the synchronized in-window overview. Back keeps your selected device. **Connect**, device health gauges, theme switching, and **Repair** stay on the first screen. The [companion design skill](skills/companion-ui-studio/SKILL.md) is a separate authoring resource; it is not required to run the app.
 
 **Try it offline.** From the source checkout, run `python -B tests/preview_widget.py --compare ward.local.html`, open the generated page and select **Devices** to rehearse a one-device repair. See the [deployment and recovery guide](docs/DEVICES.md) before linking real machines.
 

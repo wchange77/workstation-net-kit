@@ -10,9 +10,12 @@
   const root = document.documentElement;
   const params = new URLSearchParams(location.search);
   const inPanel = params.get("panel") === "1";
+  const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "").toLowerCase();
+  root.dataset.platform = ua.includes("win") ? "win32" : ua.includes("mac") ? "darwin" : "linux";
   if (inPanel) {
     root.dataset.panel = "inside";
     root.dataset.role = /^[0-4]$/.test(params.get("role")) ? params.get("role") : "1";
+    root.dataset.mode = params.get("mode") === "light" ? "light" : "dark";
   }
   const routerLabels = new Map([["active","运行中"],["inactive","未启动"],["not-configured","未配置"]]);
   const languageIndex = () => lang === "en" ? 1 : 0;
