@@ -2,6 +2,15 @@
 *.local.*
 *.secret.*
 machine.json
+fleet.json
+device-link.json
+fuse.json
+fuse-error.json
+tx.lock/
+snapshot.json
+*.psd
+*.k2d
+!ui/rowan.k2d
 peers.conf
 vps-nodes.yaml
 vps-nodes.yml
@@ -37,3 +46,11 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 Thumbs.db
+
+# Built beside the entry point, never distributed as project source
+WardSurface.dll
+WardSurface.lib
+WardSurface.obj
+WardSurface.exp
+libWardSurface.so
+libWardSurface.dylib
