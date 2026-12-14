@@ -1,0 +1,33 @@
+{
+  "rowan": {
+    "flush_cut": {"px": 0, "ok": true},
+    "accessory_leak": {"px": 0, "max": 300, "ok": true},
+    "backhair_slivers": {"px": 0, "max": 300, "ok": true},
+    "sleeve_box_cut": {"max_run": 0, "ok": true},
+    "collar_vcut": {"max_run": 7, "max": 22, "ok": true},
+    "hand_under_holes": {"px": 0, "ok": true},
+    "eyelash_bloat": {"max_ratio": 0.328, "max": 1.05, "ok": true},
+    "eyelash_clean": {"max_pink": 0.005, "max_u_soft": 0.307, "min_d_p85": 183.7, "ok": true},
+    "neck_horn": {"max_horn_px": 3.0, "max": 5.5, "ok": true},
+    "neck_top_flare": {"flare_px": 6.5, "max": 8.0, "ok": true},
+    "neck_smudge": {"px": 0, "max": 12, "ok": true},
+    "backhair_hole": {"hole_frac": 0.0001, "max": 0.12, "ok": true},
+    "chin_notches": {"notch_px": 3, "ok": true},
+    "hair_white_fringe": {"protrude_bright": 0, "outer_edge_bright": 21, "ok": true},
+    "empty_bg_slivers": {"px": 0, "layer": "", "ok": true},
+    "neck_jaw_bite": {"px": 0, "ok": true},
+    "jawline_skirt": {"px": 0, "ok": true},
+    "headwear_hair_ghost": {"px": 171, "ok": true},
+    "topwear_over": {"n_cc": 0, "hole_px": 0, "skin_px": 0, "ok": true},
+    "arm_upper_bite": {"bite_px": 0, "scar_px": 0, "ok": true},
+    "bust_cups": {"protrude_px": 0.0, "arm_ov": 0.0, "cy_from_sh": 0.0, "ok": true},
+    "sleeveless_double_skin": {"px": 0, "ok": true},
+    "backhair_arm_slivers": {"px": 0, "ok": true},
+    "orig_rest_fidelity": {"cc45": 91, "hole": 0, "ok": true},
+    "arm_underlay_seam": {"trench_a2": 0, "trench_fused": 0, "dark_stitch": 0, "ok": true},
+    "tw_neck_ghost": {"smudge_px": 0, "kept_bc_px": 0, "ok": true},
+    "hw_midline_split": {"seam_px": 0, "ok": true},
+    "garment_z_order": {"below_bh": [], "ok": true},
+    "ok": true
+  }
+}
