@@ -15,12 +15,14 @@ DESKTOP_FILE="${AUTOSTART_DIR}/workstation-net-kit-ward.desktop"
 
 AUTOSTART=0
 LAUNCH=0
+PREVIEW=0
 for arg in "$@"; do
   case "$arg" in
     --autostart) AUTOSTART=1 ;;
     --launch) LAUNCH=1 ;;
+    --side-by-side) PREVIEW=1 ;;
     -h|--help)
-      echo "Usage: $0 [--autostart] [--launch]"
+      echo "Usage: $0 [--autostart] [--launch] | --side-by-side"
       exit 0
       ;;
     *)
@@ -30,6 +32,34 @@ for arg in "$@"; do
   esac
 done
 
+build_surface() {
+  if [ -f "$REPO_DIR/widgets/surface/build.py" ]; then
+    /usr/bin/python3 -B "$REPO_DIR/widgets/surface/build.py" "$SCRIPT_DIR"
+  fi
+}
+
+if [ "$PREVIEW" = 1 ]; then
+  if [ "$AUTOSTART" = 1 ] || [ "$LAUNCH" = 1 ]; then
+    echo "Start a side-by-side preview manually, without autostart." >&2
+    exit 2
+  fi
+  umask 077
+  preview="$REPO_DIR/app"
+  mkdir -m 700 "$preview"  # never replace an earlier preview
+  build_surface
+  /usr/bin/python3 -B "$REPO_DIR/tests/preview_widget.py" --compare "$preview/Practice.html"
+  cat > "$preview/WardPreview" <<'LAUNCHER'
+#!/usr/bin/env bash
+set -eu
+base="$(cd "$(dirname "$0")/.." && pwd -P)"
+exec /usr/bin/python3 -B "$base/widgets/linux/ward_widget.py" --side-by-side
+LAUNCHER
+  chmod 700 "$preview/WardPreview"
+  echo "[ok] Independent preview: $preview/WardPreview"
+  exit 0
+fi
+
+build_surface
 chmod +x "${TARGET_PY}"
 mkdir -p "${BIN_DIR}"
 cat > "${LAUNCHER}" <<EOF

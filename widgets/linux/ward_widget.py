@@ -8,24 +8,28 @@ Features & safeguards:
        Interactive Floating Chibi Cyber-Cat Pet <-> 2-Tab Status & Setup Card.
   3. Status tab polls bin/wnk-fleet-probe.py asynchronously (1 host standalone or N hosts via fleet.json).
   4. Environment & Setup tab runs bin/wnk-env.py doctor with official one-click install / command copy
-     and launches the local 0600 VPS setup wizard (bin/wnk-ui.py --app --open-setup).
+     and embeds the local setup wizard in the same window.
   5. Adaptive polling (30s visible / 120s minimized) and pauses animation when minimized.
 """
 from __future__ import annotations
 
 import argparse
 import fcntl
+import importlib.util
 import io
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
+from functools import lru_cache
 from pathlib import Path
 
 try:
@@ -35,7 +39,7 @@ try:
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # type: ignore
+    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # type: ignore
 except Exception as exc:  # pragma: no cover - depends on Linux desktop GTK3
     sys.stderr.write(
         "ward_widget.py requires GTK3 + Cairo (PyGObject), preinstalled on Ubuntu GNOME.\n"
@@ -52,21 +56,43 @@ DEFAULT_PREFS = Path.home() / ".config" / "workstation-net-kit" / "linux-widget-
 DEFAULT_LOCK = Path.home() / ".cache" / "workstation-net-kit" / "linux-widget.lock"
 
 HAPPY_LINES = [
-    "结界稳稳哒～放心开工！",
-    "摸摸头♡ 出口锁死零泄漏～",
-    "本喵巡逻完毕，全线绿灯✨",
-    "节点健康在线，继续加油喵～",
+    "这次检查通过啦，伸个懒腰吧。",
+    "岬灯亮着，我在这里陪你。",
+    "本机检查和出口实测分开记录哦。",
+    "巡线结束，记得让眼睛歇一会儿。",
 ]
 
 CSS = b"""
 window.wnk-transparent {
     background-color: rgba(0, 0, 0, 0);
 }
+.wnk-transparent button {
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.wnk-transparent button label {
+    margin: 1px 0;
+    transition: margin 140ms cubic-bezier(0.18,0.75,0.28,1.25);
+}
+.wnk-transparent button:hover label { margin: 0 0 2px; }
+.wnk-transparent button:active label { margin: 2px 0 0; }
+.wnk-transparent button:focus, .wnk-mascot:focus {
+    outline: 2px solid #89eedb;
+    outline-offset: -2px;
+}
+.wnk-transparent button:active { box-shadow: inset 0 2px rgba(0, 0, 0, 0.22); }
+.wnk-transparent button:disabled { color: #b2c9d5; background-color: #26394a; }
+.wnk-transparent button.wnk-actor-picker {
+    padding: 0; min-height: 18px; min-width: 19px; border: 1px solid #75bdbb;
+    border-radius: 10px; color: white; background-color: #1d3e4d;
+}
 .wnk-bubble {
-    background-color: rgba(20, 28, 42, 0.92);
-    color: #f8fafc;
+    background-color: rgba(11, 34, 45, 0.96);
+    color: #eef8f6;
     border-radius: 10px;
-    border: 1px solid rgba(244, 114, 182, 0.55);
+    border: 1px solid rgba(125, 225, 211, 0.55);
     padding: 4px 10px;
     font-size: 11px;
 }
@@ -96,7 +122,7 @@ window.wnk-transparent {
     color: #f1f5f9;
     border-radius: 12px;
     border: 1px solid rgba(148, 163, 184, 0.4);
-    padding: 2px 7px;
+    padding: 2px 3px;
     font-size: 11px;
     min-height: 24px;
     min-width: 24px;
@@ -105,37 +131,35 @@ window.wnk-transparent {
     background-color: rgba(51, 65, 85, 0.95);
 }
 .wnk-card-shell {
-    background-color: rgba(18, 25, 38, 0.95);
-    border-radius: 14px;
-    border: 1px solid rgba(148, 163, 184, 0.35);
-    padding: 10px 12px;
-    color: #f8fafc;
+    background-image: linear-gradient(135deg, #303230 0%, #242726 48%, #202222 100%);
+    border-radius: 18px; color: #e6e4e0;
 }
-.wnk-title {
-    color: #f8fafc;
-    font-size: 13px;
-    font-weight: 700;
+.wnk-card-shell.sea-0 { background-image: linear-gradient(135deg, #202e34, #202222 55%); }
+.wnk-card-shell.sea-2 { background-image: linear-gradient(135deg, #2b3340, #202222 55%); }
+.wnk-card-shell.sea-3 { background-image: linear-gradient(135deg, #3d3126, #202222 55%); }
+.wnk-card-shell.sea-4 { background-image: linear-gradient(135deg, #312737, #202222 55%); }
+.tide-logo { font-size:14px; font-weight:700; color:#f0efeb; }
+.tide-headline { color:#f0efeb; font-size:25px; font-weight:700; }
+.tide-title,.tide-ink { color:#eeefeb; font-weight:600; font-size:13px; }
+.tide-low { color:#abb3af; font-size:11.5px; }
+.tide-note { color:#c8ccc9; font-size:12.5px; }
+.tide-ok { color:#96decc; font-size:12.5px; font-weight:600; }
+.tide-alert { color:#ffa078; }
+.tide-warn { color:#e6be85; }
+.tide-rule { background:#363a38; }
+.wnk-transparent button.wnk-optic, .wnk-transparent button.wnk-optic:disabled,
+.wnk-transparent button.wnk-optic:active {
+    border:0; padding:0; margin:0; box-shadow:none; background-image:none;
+    background-color:transparent; color:#b8b5af; font-size:12px; min-height:0; min-width:0;
 }
-.wnk-sub {
-    color: #94a3b8;
-    font-family: monospace;
-    font-size: 10px;
-}
-.wnk-tab {
-    background-color: rgba(30, 41, 59, 0.72);
-    color: #cbd5e1;
-    border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.25);
-    padding: 5px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    min-height: 0;
-}
-.wnk-tab-active {
-    background-color: rgba(14, 165, 233, 0.28);
-    color: #ffffff;
-    border-color: rgba(56, 189, 248, 0.7);
-}
+.wnk-transparent button.wnk-optic label { margin:0; }
+.wnk-transparent button.wnk-optic:active label { margin:1px 0 0; }
+.wnk-transparent button.wnk-optic:disabled { color:#9b9793; }
+.wnk-transparent button.wnk-optic.tide-white { color:#232321; font-size:12px; font-weight:600; }
+.wnk-transparent button.wnk-optic.tide-solid { background-color:#9ddacc; border-radius:11px; }
+.tide-selected { background-color:rgba(177,223,210,.05); border-radius:9px; }
+.tide-fault-row { background-color:rgba(255,157,114,.07); border-radius:9px; }
+.wnk-sub { color:#b5b1ac; font-size:11px; }
 .wnk-notice-ok {
     background-color: rgba(16, 185, 129, 0.18);
     border: 1px solid rgba(52, 211, 153, 0.45);
@@ -153,8 +177,8 @@ window.wnk-transparent {
     font-size: 10.5px;
 }
 .wnk-host-card {
-    background-color: rgba(30, 41, 59, 0.76);
-    border-radius: 10px;
+    background-image: linear-gradient(135deg, #33312e, #2e2d2c);
+    border-radius: 13px;
     border: 1px solid rgba(148, 163, 184, 0.22);
     padding: 8px 10px;
 }
@@ -208,17 +232,17 @@ window.wnk-transparent {
     font-size: 10px;
 }
 .wnk-action-primary {
-    background-color: #0ea5e9;
-    color: #ffffff;
+    background-color: #7de1d3;
+    color: #0c2732;
     border-radius: 7px;
-    border: 1px solid #38bdf8;
+    border: 1px solid #7de1d3;
     padding: 3px 9px;
     font-size: 10.5px;
     font-weight: 600;
     min-height: 0;
 }
 .wnk-action-primary:hover {
-    background-color: #0284c7;
+    background-color: #a8f5e8;
 }
 .wnk-action-secondary {
     background-color: rgba(51, 65, 85, 0.85);
@@ -298,6 +322,28 @@ def _quad_curve(
     ctx.curve_to(c1x, c1y, c2x, c2y, x1, y1)
 
 
+ACTORS = ("深海猫", "侧脸巡线员", "晴空巡线员", "灯塔", "星夜猫")
+
+
+def _material():
+    spec = importlib.util.spec_from_file_location("ward_tide", HERE / "tide.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def pose_sheet(repo: Path):
+    try:
+        path = repo / "widgets" / "ward-poses.png"
+        if path.stat().st_size < 4_000_000:
+            sheet = cairo.ImageSurface.create_from_png(str(path))
+            if (sheet.get_width(), sheet.get_height()) == (512, 512 * len(ACTORS)):
+                return sheet
+    except (OSError, cairo.Error):
+        pass
+    return None
+
+
 def draw_mascot(
     ctx: cairo.Context,
     width: float,
@@ -306,8 +352,11 @@ def draw_mascot(
     phase: float,
     is_petted: bool,
     is_blinking: bool,
+    gaze: tuple[int, int] = (0, 0),
+    poses=None,
+    actor: int = 0,
 ) -> None:
-    """Draw the chibi cyber-cat guardian spirit ('Kekkai-Neko') in Cairo."""
+    """Use the shared pose sheet, with the original vector cat as fallback."""
     ctx.set_operator(cairo.OPERATOR_CLEAR)
     ctx.paint()
     ctx.set_operator(cairo.OPERATOR_OVER)
@@ -317,7 +366,7 @@ def draw_mascot(
     ox = (width - 100.0 * s) / 2.0
     oy = (height - 100.0 * s) / 2.0
     bob = math.sin(phase) * 2.8 * s
-    tail_swing = math.sin(phase * 1.15) * 4.5
+    tail_swing = math.sin(phase + 0.6) * 4.5
 
     hr, hg, hb = _mood_rgb(mood)
     sakura = (244 / 255.0, 114 / 255.0, 182 / 255.0)
@@ -339,10 +388,48 @@ def draw_mascot(
     ctx.save()
     ctx.set_source_rgba(hr, hg, hb, 0.78)
     ctx.set_line_width(max(1.2, 2.0 * s))
-    ctx.set_dash([7 * s, 5 * s], phase * 3.0)
+    ctx.set_dash([7 * s, 5 * s], phase * (6 * s / math.pi))
     ctx.arc(px(50), py(50, False), 43 * s, 0, 2 * math.pi)
     ctx.stroke()
     ctx.restore()
+
+    def badges():
+        # 11. Floating heart when petted
+        if is_petted:
+            ctx.set_source_rgb(*sakura)
+            ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.set_font_size(max(11.0, 18.0 * s))
+            ctx.move_to(px(74), py(21))
+            ctx.show_text("♡")
+
+        # 12. Alert badge
+        if mood == "alert":
+            ctx.arc(px(84), py(15, False), 10.5 * s, 0, 2 * math.pi)
+            ctx.set_source_rgb(225 / 255.0, 29 / 255.0, 72 / 255.0)
+            ctx.fill_preserve()
+            ctx.set_source_rgb(1, 1, 1)
+            ctx.set_line_width(max(1.0, 1.5 * s))
+            ctx.stroke()
+            ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.set_font_size(max(10.0, 14.0 * s))
+            ctx.move_to(px(81.2), py(20.0, False))
+            ctx.show_text("!")
+
+    if poses is not None:
+        ix, iy = (round(v / 4) + 1 for v in gaze)
+        frame = 12 + ix if is_petted else 9 + ix if is_blinking else iy * 3 + ix
+        tile = frame + 16 * actor
+        ctx.save()
+        ctx.translate(px(50), py(50))
+        ctx.rotate(gaze[0] * math.pi / 144)
+        ctx.scale(s * 80 / 128, s * 80 / 128)
+        ctx.rectangle(-64, -64, 128, 128)
+        ctx.clip()
+        ctx.set_source_surface(poses, -64 - (tile % 4) * 128, -64 - (tile // 4) * 128)
+        ctx.paint()
+        ctx.restore()
+        badges()
+        return
 
     # 2. Swaying cat tail
     ctx.save()
@@ -373,6 +460,11 @@ def draw_mascot(
     ctx.stroke()
 
     # 4. Left & right ears
+    dx, dy = (v / 4 for v in gaze)
+    ctx.save()
+    ctx.translate(px(50 + dx), py(64 + dy))
+    ctx.rotate(dx * 0.09)
+    ctx.translate(-px(50), -py(64))
     for outer, inner in (
         ([(26, 40), (22, 16), (43, 27)], [(27.5, 36), (25.5, 22), (38, 29)]),
         ([(74, 40), (78, 16), (57, 27)], [(72.5, 36), (74.5, 22), (62, 29)]),
@@ -432,6 +524,8 @@ def draw_mascot(
     ctx.fill()
 
     # 8. Expressive anime eyes
+    ctx.save()
+    ctx.translate(dx * s * 1.7, dy * s * 1.3)
     ctx.set_line_cap(cairo.LINE_CAP_ROUND)
     ctx.set_line_join(cairo.LINE_JOIN_ROUND)
     if is_petted or is_blinking:
@@ -468,6 +562,7 @@ def draw_mascot(
             ctx.fill()
 
     # 9. Cat mouth (ω)
+    ctx.restore()
     ctx.set_source_rgb(*ink)
     ctx.set_line_width(max(1.0, 1.7 * s))
     if mood == "alert" and not is_petted:
@@ -480,6 +575,7 @@ def draw_mascot(
         ctx.stroke()
 
     # 10. Tiny paws
+    ctx.restore()
     for cx in (40.5, 59.5):
         _ellipse(ctx, px(cx), py(81.2), 4.5 * s, 3.2 * s)
         ctx.set_source_rgb(*fur)
@@ -488,35 +584,19 @@ def draw_mascot(
         ctx.set_line_width(max(0.9, 1.4 * s))
         ctx.stroke()
 
-    # 11. Floating heart when petted
-    if is_petted:
-        ctx.set_source_rgb(*sakura)
-        ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        ctx.set_font_size(max(11.0, 18.0 * s))
-        ctx.move_to(px(74), py(21))
-        ctx.show_text("♡")
-
-    # 12. Alert badge
-    if mood == "alert":
-        ctx.arc(px(84), py(15, False), 10.5 * s, 0, 2 * math.pi)
-        ctx.set_source_rgb(225 / 255.0, 29 / 255.0, 72 / 255.0)
-        ctx.fill_preserve()
-        ctx.set_source_rgb(1, 1, 1)
-        ctx.set_line_width(max(1.0, 1.5 * s))
-        ctx.stroke()
-        ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        ctx.set_font_size(max(10.0, 14.0 * s))
-        ctx.move_to(px(81.2), py(20.0, False))
-        ctx.show_text("!")
+    badges()
 
 
+# One seamless 36-frame loop. Never encode a fresh PNG on every idle tick.
+@lru_cache(maxsize=40)
 def render_mascot_pixbuf(
-    size: int, mood: str, phase: float, is_petted: bool, is_blinking: bool
+    size: int, mood: str, phase: float, is_petted: bool, is_blinking: bool,
+    gaze: tuple[int, int] = (0, 0), poses=None, actor: int = 0,
 ) -> GdkPixbuf.Pixbuf:
     """Render mascot to a Cairo ImageSurface and load via PixbufLoader (zero gi-cairo dependency)."""
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     ctx = cairo.Context(surface)
-    draw_mascot(ctx, float(size), float(size), mood, phase, is_petted, is_blinking)
+    draw_mascot(ctx, float(size), float(size), mood, phase, is_petted, is_blinking, gaze, poses, actor)
     buf = io.BytesIO()
     surface.write_to_png(buf)
     loader = GdkPixbuf.PixbufLoader.new_with_type("png")
@@ -526,14 +606,25 @@ def render_mascot_pixbuf(
 
 
 class LinuxWardWindow(Gtk.Window):
-    def __init__(self, repo_dir: Path, config_path: Path, prefs_path: Path):
-        super().__init__(title="workstation-net-kit")
+    def __init__(self, repo_dir: Path, config_path: Path, prefs_path: Path, preview: bool = False):
+        super().__init__(title="巡线台 · 独立试用" if preview else "workstation-net-kit")
         self.repo_dir = repo_dir
+        self.poses = pose_sheet(repo_dir)
+        self.material = _material()
+        self.surface = self.material.optics(repo_dir)
+        self._history_open = False
+        self._selected = None
+        self._prior_report = None
+        self._readings = []
         self.config_path = config_path
         self.prefs_path = prefs_path
 
-        self.is_pet_mode = True
-        self.is_pinned = True
+        self.preview = preview
+        self._owner = self._browser = self._panel_deadline = None
+        self._known_issues = set()
+        self.header_actor = 1
+        self.is_pet_mode = not preview
+        self.is_pinned = not preview
         self.active_tab = 0
         self.is_refreshing = False
         self.is_doctor_refreshing = False
@@ -553,8 +644,11 @@ class LinuxWardWindow(Gtk.Window):
         self._pet_reset_id: int | None = None
         self._poll_id: int | None = None
         self._drag_pressed = False
-        self._drag_started = False
-        self._drag_origin = (0.0, 0.0)
+        self._drag_origin = (0, 0)
+        self._anim_id: int | None = None
+        self._gaze = self._goal = (0, 0)
+        self._last_success = 0.0
+        self._iconified = False
 
         self._load_prefs()
 
@@ -565,12 +659,25 @@ class LinuxWardWindow(Gtk.Window):
         if visual is not None and screen.is_composited():
             self.set_visual(visual)
         self.get_style_context().add_class("wnk-transparent")
+        pin = self.repo_dir / "widgets" / "ward-pin.png"
+        if pin.is_file():
+            try:
+                effect = Gtk.CssProvider()
+                effect.load_from_data((".wnk-feedback button:active { background-image: url('" +
+                    pin.resolve().as_uri() + "'); background-size: 13px 16px; background-position: right top; "
+                    "background-repeat: no-repeat; }").encode())
+                Gtk.StyleContext.add_provider_for_screen(screen, effect, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+            except (GLib.Error, OSError):
+                pass
 
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_skip_taskbar_hint(True)
         self.set_keep_above(self.is_pinned)
         self.connect("destroy", Gtk.main_quit)
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("motion-notify-event", self._track_pointer)
+        self.connect("leave-notify-event", self._leave_window)
 
         self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(self.root_box)
@@ -581,18 +688,29 @@ class LinuxWardWindow(Gtk.Window):
         self._pill_btn: Gtk.Button | None = None
         self._card_title: Gtk.Label | None = None
         self._card_sub: Gtk.Label | None = None
-        self._tab_mon_btn: Gtk.Button | None = None
-        self._tab_setup_btn: Gtk.Button | None = None
         self._notice_box: Gtk.Box | None = None
         self._notice_lbl: Gtk.Label | None = None
         self._card_bubble_lbl: Gtk.Label | None = None
         self._body_box: Gtk.Box | None = None
+        self._refresh_button: Gtk.Button | None = None
+        self._dock_connect: Gtk.Button | None = None
+        self._dock_repair: Gtk.Button | None = None
+        self._dock_looks: Gtk.Button | None = None
+        self._dock_confirm: Gtk.Button | None = None
+        self._dock_cancel: Gtk.Button | None = None
+        self._repair_proc: subprocess.Popen | None = None
+        self._repair_phase = self._result = ""
+        self._looks_open = False
 
         self._rebuild_view()
         self._position_window(initial=True)
 
-        GLib.timeout_add(120, self._on_anim_tick)
+        self.connect("map", self._visibility_changed)
+        self.connect("unmap", self._visibility_changed)
+        self.connect("window-state-event", self._window_state_changed)
+        self.get_settings().connect("notify::gtk-enable-animations", self._motion_changed)
         self._reschedule_poll()
+        self._motion_changed()
         self.trigger_refresh()
         self.trigger_doctor_refresh()
 
@@ -604,32 +722,46 @@ class LinuxWardWindow(Gtk.Window):
                     self.is_pet_mode = data["pet_mode"]
                 if isinstance(data.get("pinned"), bool):
                     self.is_pinned = data["pinned"]
+                actor = data.get("header_actor")
+                if type(actor) is int and 0 <= actor < len(ACTORS):
+                    self.header_actor = actor
         except Exception:
             pass
 
     def _save_prefs(self) -> None:
         try:
             self.prefs_path.parent.mkdir(parents=True, exist_ok=True)
-            self.prefs_path.write_text(
-                json.dumps({"pet_mode": self.is_pet_mode, "pinned": self.is_pinned}, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            prefs = json.loads(self.prefs_path.read_text(encoding="utf-8-sig")) if self.prefs_path.exists() else {}
+            if not isinstance(prefs, dict):
+                return
+            prefs.update(pet_mode=self.is_pet_mode, pinned=self.is_pinned, header_actor=self.header_actor)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.prefs_path.parent, delete=False) as out:
+                json.dump(prefs, out, indent=2)
+                out.write("\n")
+            os.replace(out.name, self.prefs_path)
         except Exception:
             pass
 
+    def _panel_height(self) -> int:
+        return 530
+
     def _position_window(self, initial: bool = False) -> None:
-        w, h = (206, 220) if self.is_pet_mode else (386, 510)
+        w, h = (206, 220) if self.is_pet_mode else (356, self._panel_height())
         self.set_size_request(w, h)
+        minimum, _ = self.get_preferred_size()
+        w, h = max(w, minimum.width), max(h, minimum.height)
         self.resize(w, h)
         display = Gdk.Display.get_default()
         if display is None:
             return
-        mon = display.get_primary_monitor() or display.get_monitor(0)
+        mon = display.get_monitor_at_window(self.get_window()) if not initial and self.get_window() else None
+        mon = mon or display.get_primary_monitor() or display.get_monitor(0)
         if mon is None:
             return
         work = mon.get_workarea()
         if initial:
-            self.move(work.x + work.width - w - 20, work.y + work.height - h - 24)
+            x = work.x + 20 if self.preview else work.x + work.width - w - 20
+            self.move(x, work.y + work.height - h - 24)
         else:
             cx, cy = self.get_position()
             nx = max(work.x + 8, min(work.x + work.width - w - 12, cx))
@@ -638,26 +770,45 @@ class LinuxWardWindow(Gtk.Window):
 
     def current_mood(self) -> str:
         if not self.report:
-            return "loading"
+            return "loading" if self.is_refreshing else "warn"
         s = self.report.get("summary") or {}
+        if s.get("pending") and not s.get("errors"):
+            return "loading" if self.is_refreshing else "warn"
+        if s.get("errors") and s["errors"] == s.get("offline", 0) + (s.get("presentation") or {}).get("unconfigured", 0):
+            return "warn"
         if s.get("errors", 0) > 0 or s.get("ok", 0) < s.get("total", 0):
             return "alert"
         if s.get("warnings", 0) > 0:
             return "warn"
         return "happy"
 
+    @staticmethod
+    def host_priority(host: dict) -> int:
+        if not host.get("ok") or host.get("reachable") is False:
+            return 0
+        return 1 if host.get("status") == "warn" else 2
+
     def compact_badge_text(self) -> str:
         if not self.report:
-            return "巡检中…"
+            return "巡检中…" if self.is_refreshing else "检查未完成"
         s = self.report.get("summary") or {}
-        ok, total = s.get("ok", 0), s.get("total", 0)
-        if s.get("errors", 0) > 0:
+        # Fleet probe's "ok" count includes warning hosts for compatibility.
+        ok, total = max(0, s.get("ok", 0) - s.get("warnings", 0)), s.get("total", 0)
+        if s.get("pending"):
+            state = "待返回" if self.is_refreshing else "未完成"
+            return f"{ok}/{total} · {s['pending']} {state}"
+        setup = (s.get("presentation") or {}).get("unconfigured", 0)
+        if setup == total:
+            return "未配置"
+        if s.get("errors", 0) > setup + s.get("offline", 0):
             return f"{ok}/{total} 告警!"
+        if s.get("offline"):
+            return f"{ok}/{total} · {s['offline']} 离线"
+        if setup:
+            return f"{ok}/{total} · {setup} 未配置"
         if s.get("warnings", 0) > 0:
             return f"{ok}/{total} 提醒"
-        hosts = self.report.get("hosts") or []
-        cc = hosts[0].get("expected_country", "") if hosts else ""
-        return f"{ok}/{total} {cc}".strip() if cc else f"{ok}/{total} 全绿"
+        return f"{ok}/{total} 检查通过"
 
     def _attach_pet_interactions(self, evbox: Gtk.EventBox) -> None:
         evbox.add_events(
@@ -665,38 +816,57 @@ class LinuxWardWindow(Gtk.Window):
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
         )
+        evbox.set_can_focus(True)
+        who = "岬灯猫" if self.is_pet_mode or self.poses is None else "巡线员"
+        evbox.get_accessible().set_name("打开巡线台，空格打招呼" if self.is_pet_mode else f"和{who}打招呼，按回车或空格")
+        evbox.get_style_context().add_class("wnk-mascot")
+        evbox.connect("key-press-event", self._on_pet_key)
+        evbox.connect("grab-broken-event", self._cancel_press)
         evbox.connect("button-press-event", self._on_pet_press)
         evbox.connect("motion-notify-event", self._on_pet_motion)
         evbox.connect("button-release-event", self._on_pet_release)
 
+    def _cancel_press(self, *_args) -> bool:
+        self._drag_pressed = False
+        return False
+
+    def _on_pet_key(self, _widget, ev) -> bool:
+        if ev.keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+            return False
+        if self.is_pet_mode and ev.keyval != Gdk.KEY_space:
+            self.toggle_mode()
+        else:
+            self.pet_mascot()
+        return True
+
     def _on_pet_press(self, _widget, ev) -> bool:
+        self._cancel_press()
         if ev.button == 3:
             self._show_context_menu(ev)
             return True
         if ev.button == 1:
             self._drag_pressed = True
-            self._drag_started = False
-            self._drag_origin = (ev.x_root, ev.y_root)
+            self._drag_origin = (int(ev.x_root), int(ev.y_root))
             return True
         return False
 
     def _on_pet_motion(self, _widget, ev) -> bool:
-        if self._drag_pressed and not self._drag_started:
-            dx = abs(ev.x_root - self._drag_origin[0])
-            dy = abs(ev.y_root - self._drag_origin[1])
-            if dx >= 5.0 or dy >= 5.0:
-                self._drag_started = True
-                self._drag_pressed = False
-                self.begin_move_drag(1, int(ev.x_root), int(ev.y_root), ev.time)
+        x, y = int(ev.x_root), int(ev.y_root)
+        if self._drag_pressed and self.drag_check_threshold(*self._drag_origin, x, y):
+            self._cancel_press()
+            self.begin_move_drag(1, x, y, ev.time)
         return False
 
     def _on_pet_release(self, _widget, ev) -> bool:
         if ev.button == 1:
-            was_click = self._drag_pressed and not self._drag_started
-            self._drag_pressed = False
-            self._drag_started = False
+            was_click = self._drag_pressed and not self.drag_check_threshold(
+                *self._drag_origin, int(ev.x_root), int(ev.y_root))
+            self._cancel_press()
             if was_click:
-                self.pet_mascot()
+                if self.is_pet_mode:
+                    self.toggle_mode()
+                else:
+                    self.pet_mascot()
                 return True
         return False
 
@@ -725,11 +895,140 @@ class LinuxWardWindow(Gtk.Window):
         menu.show_all()
         menu.popup_at_pointer(ev)
 
+    def _dock_connect_now(self, *_args):
+        if not self._repair_proc and not self.is_refreshing:
+            self.active_tab = 0
+            self._looks_open = self._history_open = False
+            self.action_notice = None
+            self._result = ""
+            self.trigger_refresh()
+
+    def _eligible(self, host: dict) -> bool:
+        return bool(not self.preview and not self.is_refreshing and self._repair_proc is None
+                    and not self.installing_comp and self.report and not self.report.get("partial")
+                    and host.get("reachable") and not host.get("ok")
+                    and host.get("action") in ("start", "restore")
+                    and host.get("access") in ("local", "paired")
+                    and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", host.get("id") or "")
+                    and re.fullmatch(r"[0-9a-f]{64}", host.get("proof") or ""))
+
+    def _dock_repair_now(self, *_args):
+        self.active_tab = 0
+        self._looks_open = self._history_open = False
+        targets = [h for h in (self.report or {}).get("hosts", []) if self._eligible(h)]
+        selected = targets[0] if len(targets) == 1 else next((h for h in targets if h["id"] == self._selected), None)
+        if selected:
+            self._selected = selected["id"]
+            self._begin_repair(selected)
+        else:
+            self._result = "请先选择需要修复的设备。"
+            self._update_ui()
+
+    def _begin_repair(self, host):
+        if not self._eligible(host) or host not in self.report["hosts"]:
+            return
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-B", str(self.repo_dir / "bin/wnk-dock.py"), "--config",
+                 str(self.config_path), "--repair", host["id"], host["proof"]],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            self._result = "暂时无法核对故障，请重新连接"
+            self._update_ui()
+            return
+        self._repair_proc, self._repair_phase = proc, "checking"
+        self._looks_open = False
+        self._result = f"{host['name']} · 正在核对故障…"
+        self._update_ui()
+
+        def read():
+            try:
+                reply = proc.stdout.readline(32).strip()
+                if reply == b"ready":
+                    GLib.idle_add(self._repair_ready, proc, host)
+                    reply = proc.stdout.readline(32).strip()
+                if proc.wait() != 0:
+                    reply = b""
+            except OSError:
+                reply = b""
+            finally:
+                proc.stdout.close()
+            GLib.idle_add(self._repair_finished, proc, host["name"], reply)
+
+        threading.Thread(target=read, daemon=True).start()
+
+    def _repair_ready(self, proc, host):
+        if self._repair_proc is proc and self._repair_phase == "checking":
+            if self.is_pet_mode or not self.get_mapped() or self._iconified:
+                self._cancel_repair()
+                return
+            self._repair_phase = "ready"
+            action = "启动已停止的代理服务" if host["action"] == "start" else "恢复上次的网络与浏览器设置"
+            self._result = f"{host['name']} · {action}？"
+            self._update_ui()
+
+    def _confirm_repair(self, *_args):
+        if self._repair_phase != "ready" or not self.get_mapped() or self.is_pet_mode:
+            return
+        self._repair_phase = "sent"
+        self._result = "正在修复所选设备并复查…"
+        self._update_ui()
+        try:
+            self._repair_proc.stdin.write(b"confirm\n")
+            self._repair_proc.stdin.close()
+        except OSError:
+            pass  # Only the receipt determines success. Never repeat a lost write.
+
+    def _cancel_repair(self, *_args):
+        if self._repair_proc is None or self._repair_phase == "sent":
+            return
+        proc, self._repair_proc = self._repair_proc, None
+        self._repair_phase = ""
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        self._result = "已取消，未作更改"
+        self._update_ui()
+
+    def _repair_finished(self, proc, name, reply):
+        if self._repair_proc is not proc:
+            return
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        sent = self._repair_phase == "sent"
+        self._repair_proc, self._repair_phase = None, ""
+        message = {
+            b"verified": "修复完成，复查通过" if sent else "未提交修复",
+            b"incomplete": "仍有问题，请在设备上检查", b"stale": "状态已变，请重新检查",
+            b"failed": "修复未完成", b"expired": "确认已过期，未执行", b"cancelled": "已取消"
+        }.get(reply, "结果未确认，请先复查，不要重复提交" if sent else "预检未完成，未执行")
+        self._result = f"{name} · {message}"
+        self.trigger_refresh()
+
+    def _open_actor_picker(self, *_args):
+        if self._repair_proc is None:
+            self.active_tab = 0
+            self._looks_open = not self._looks_open
+            self._history_open = False
+            self._update_ui()
+
+    def _select_actor(self, _item, actor):
+        self.header_actor = actor
+        self._looks_open = False
+        self._save_prefs()
+        self._update_ui()
+
     def _rebuild_view(self) -> None:
         for child in list(self.root_box.get_children()):
             self.root_box.remove(child)
-        self._pet_img = None
-        self._header_img = None
+        self._cancel_press()
+        self._pet_img = self._header_img = self._pill_btn = self._card_sub = None
+        self._body_box = self._bubble_lbl = self._card_bubble_lbl = self._notice_box = None
+        self._dock_connect = self._dock_repair = self._dock_looks = None
+        self._dock_confirm = self._dock_cancel = None
 
         if self.is_pet_mode:
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -748,7 +1047,7 @@ class LinuxWardWindow(Gtk.Window):
 
             pet_ev = Gtk.EventBox()
             pet_ev.set_visible_window(False)
-            pet_ev.set_tooltip_text("点我摸头互动♡ · 拖拽移动位置 · 右键菜单")
+            pet_ev.set_tooltip_text("点击打开巡线台 · 空格打招呼 · 拖动移动")
             self._pet_img = Gtk.Image()
             self._pet_img.set_size_request(118, 118)
             pet_ev.add(self._pet_img)
@@ -764,6 +1063,7 @@ class LinuxWardWindow(Gtk.Window):
             bar.pack_start(self._pill_btn, False, False, 0)
 
             ref_btn = Gtk.Button(label="↻")
+            self._register_refresh(ref_btn)
             ref_btn.get_style_context().add_class("wnk-round-btn")
             ref_btn.set_tooltip_text("立即刷新")
             ref_btn.connect("clicked", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh()))
@@ -772,132 +1072,295 @@ class LinuxWardWindow(Gtk.Window):
             box.pack_start(bar, False, False, 2)
             self.root_box.pack_start(box, True, True, 0)
         else:
-            shell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
-            shell.get_style_context().add_class("wnk-card-shell")
-
-            # Header
-            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-            hdr_pet_ev = Gtk.EventBox()
-            hdr_pet_ev.set_visible_window(False)
-            hdr_pet_ev.set_tooltip_text("摸摸结界喵♡")
-            self._header_img = Gtk.Image()
-            self._header_img.set_size_request(46, 46)
-            hdr_pet_ev.add(self._header_img)
-            self._attach_pet_interactions(hdr_pet_ev)
-            hdr.pack_start(hdr_pet_ev, False, False, 0)
-
-            drag_ev = Gtk.EventBox()
-            drag_ev.set_visible_window(False)
-            drag_ev.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-            drag_ev.connect("button-press-event", self._on_header_drag_press)
-            drag_ev.set_tooltip_text("按住此处拖动窗口")
-            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            tbox.set_valign(Gtk.Align.CENTER)
-            self._card_title = Gtk.Label(xalign=0.0)
-            self._card_title.get_style_context().add_class("wnk-title")
-            self._card_sub = Gtk.Label(xalign=0.0)
-            self._card_sub.get_style_context().add_class("wnk-sub")
-            tbox.pack_start(self._card_title, False, False, 0)
-            tbox.pack_start(self._card_sub, False, False, 0)
-            drag_ev.add(tbox)
-            hdr.pack_start(drag_ev, True, True, 0)
-
-            for icon, tip, cb in (
-                ("🐾", "切回迷你桌面萌宠", lambda *_: self.toggle_mode()),
-                ("📌", "切换置顶", lambda *_: self.toggle_pin()),
-                ("↻", "立即刷新", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh())),
-                ("×", "退出", lambda *_: Gtk.main_quit()),
-            ):
-                b = Gtk.Button(label=icon)
-                b.get_style_context().add_class("wnk-round-btn")
-                b.set_tooltip_text(tip)
-                b.connect("clicked", cb)
-                hdr.pack_start(b, False, False, 0)
-            shell.pack_start(hdr, False, False, 0)
-
-            # 2-Tab switcher
-            tab_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            tab_row.set_homogeneous(True)
-            self._tab_mon_btn = Gtk.Button(label="状态监控")
-            self._tab_mon_btn.get_style_context().add_class("wnk-tab")
-            self._tab_mon_btn.connect("clicked", lambda *_: self._set_tab(0))
-            self._tab_setup_btn = Gtk.Button(label="环境与安装")
-            self._tab_setup_btn.get_style_context().add_class("wnk-tab")
-            self._tab_setup_btn.connect("clicked", lambda *_: self._set_tab(1))
-            tab_row.pack_start(self._tab_mon_btn, True, True, 0)
-            tab_row.pack_start(self._tab_setup_btn, True, True, 0)
-            shell.pack_start(tab_row, False, False, 0)
-
-            # Notice banner
-            self._notice_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            self._notice_box.set_no_show_all(True)
-            self._notice_lbl = Gtk.Label(xalign=0.0)
-            self._notice_lbl.set_line_wrap(True)
-            self._notice_lbl.set_max_width_chars(38)
-            close_n = Gtk.Button(label="×")
-            close_n.get_style_context().add_class("wnk-link-btn")
-            close_n.connect("clicked", lambda *_: self._clear_notice())
-            self._notice_box.pack_start(self._notice_lbl, True, True, 0)
-            self._notice_box.pack_end(close_n, False, False, 0)
-            shell.pack_start(self._notice_box, False, False, 0)
-
-            # Pet dialogue banner
-            self._card_bubble_lbl = Gtk.Label(xalign=0.0)
-            self._card_bubble_lbl.set_line_wrap(True)
-            self._card_bubble_lbl.get_style_context().add_class("wnk-bubble")
-            self._card_bubble_lbl.set_no_show_all(True)
-            shell.pack_start(self._card_bubble_lbl, False, False, 0)
-
-            # Scrollable body
-            sc = Gtk.ScrolledWindow()
-            sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-            sc.set_vexpand(True)
-            self._body_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
-            sc.add(self._body_box)
-            shell.pack_start(sc, True, True, 0)
-
-            # Footer
-            foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            hint = Gtk.Label(label="workstation-net-kit · Linux 原生单实例", xalign=0.0)
-            hint.get_style_context().add_class("wnk-sub")
-            quit_btn = Gtk.Button(label="退出")
-            quit_btn.get_style_context().add_class("wnk-link-btn")
-            quit_btn.connect("clicked", lambda *_: Gtk.main_quit())
-            foot.pack_start(hint, True, True, 0)
-            foot.pack_end(quit_btn, False, False, 0)
-            shell.pack_start(foot, False, False, 0)
-
-            self.root_box.pack_start(shell, True, True, 0)
+            self._tide_panel()
 
         self.show_all()
         self._update_ui()
 
+    def _key(self, name, w, h, run, content=None, material=2):
+        if content is None:
+            content = Gtk.Label(label=name)
+        part = self.material.Optic(self.surface, name, w, h, content, run)
+        if material == 1:
+            part.set(1, 0xf2f0eb)
+        return part.key
+
+    def _tide_panel(self):
+        self._shell = Gtk.Stack()
+        self._shell.get_style_context().add_class("wnk-card-shell")
+        self.root_box.pack_start(self._shell, True, True, 0)
+        shell = Gtk.Fixed()
+        self._shell.add_named(shell, "home")
+        self._prior_report = None
+
+        def text(parent, label, style, x, y, width, height=18):
+            item = Gtk.Label(label=label, xalign=0.)
+            item.get_style_context().add_class(style)
+            item.set_size_request(width, height)
+            item.set_ellipsize(Pango.EllipsizeMode.END)
+            item.set_max_width_chars(1)
+            parent.put(item, x, y)
+            return item
+
+        def button(parent, title, x, y, width, height, callback, child=None):
+            item = self._key(title, width, height, callback, child)
+            parent.put(item, x, y)
+            return item
+
+        def handle(parent):
+            bar = Gtk.EventBox()
+            bar.set_visible_window(False)
+            bar.set_size_request(356, 44)
+            bar.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            bar.connect("button-press-event", self._on_header_drag_press)
+            parent.put(bar, 0, 0)
+
+        def icon(name, label="", end=False):
+            image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.MENU)
+            image.set_pixel_size(13)
+            if not label:
+                return image
+            row = Gtk.Box(spacing=6)
+            title = Gtk.Label(label=label)
+            row.add(title if end else image)
+            row.add(image if end else title)
+            return row
+
+        handle(shell)
+        self._header_img = Gtk.Image()
+        self._avatar_key = button(shell, "更换左上角角色", 14, 14, 28, 30, self._open_actor_picker, self._header_img)
+        text(shell, "巡线台 · 试用" if self.preview else "巡线台", "tide-logo", 48, 18, 128, 22)
+        self._dock_looks = button(shell, "外观", 201, 14, 46, 30, self._open_actor_picker)
+        self._settings = button(shell, "设置", 250, 14, 62, 30, lambda *_: self._open_inside("overview"),
+                                icon("preferences-system-symbolic", "设置"))
+        button(shell, "收起为猫猫", 316, 15, 28, 28, lambda *_: self.toggle_mode(), icon("list-remove-symbolic"))
+        self._headline = text(shell, "", "tide-headline", 19, 62, 211, 36)
+        self._card_sub = text(shell, "", "tide-low", 19, 101, 216)
+        self._dock_connect = button(shell, "一键连接", 238, 74, 100, 33, self._dock_connect_now,
+                                    icon("insert-link-symbolic", "一键连接"))
+        self._register_refresh(self._dock_connect)
+        self._dock_connect.get_accessible().set_name("一键连接")
+        self._coast = button(shell, "选择设备", 0, 125, 356, 116, self._pick_light, Gtk.Label())
+        view = self._device_view = Gtk.Fixed()
+        shell.put(view, 0, 243)
+        text(view, "我的设备", "tide-title", 19, 6, 148)
+        self._trace = button(view, "最近检查记录", 253, 0, 60, 30, self._history,
+                             icon("document-open-recent-symbolic", "记录"))
+        self._add = button(view, "添加设备或配对", 316, 1, 28, 28,
+                           lambda *_: self._open_inside("fleet"), icon("list-add-symbolic"))
+        self._rows = Gtk.ScrolledWindow()
+        self._rows.set_size_request(324, 172)
+        self._rows.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._devices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self._rows.add(self._devices)
+        view.put(self._rows, 16, 36)
+
+        detail = self._detail = Gtk.Fixed()
+        shell.put(detail, 0, 243)
+        self._caption = text(detail, "", "tide-title", 19, 6, 120)
+        self._return = button(detail, "返回", 296, 0, 44, 28, self._back_home)
+        self._graph = Gtk.Image()
+        detail.put(self._graph, 130, 4)
+        self._looks = Gtk.Box()
+        detail.put(self._looks, 16, 58)
+        for index, name in enumerate(ACTORS):
+            group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            img = render_mascot_pixbuf(42, "happy", 0, False, False, (0, 0), self.poses, index)
+            group.add(Gtk.Image.new_from_pixbuf(img))
+            caption = Gtk.Label(label=name)
+            caption.get_style_context().add_class("tide-low")
+            group.add(caption)
+            option = self._key(name, 64, 88, lambda item, pos=index: self._select_actor(item, pos), group)
+            self._looks.pack_start(option, False, False, 0)
+        self._log = Gtk.ScrolledWindow()
+        self._log.set_size_request(318, 160)
+        self._log.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._past = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._log.add(self._past)
+        detail.put(self._log, 19, 37)
+        self._impact = text(detail, "", "tide-note", 20, 49, 314, 70)
+        self._impact.set_line_wrap(True)
+        self._impact.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self._impact.set_lines(3)
+        self._dock_cancel = button(detail, "取消", 165, 146, 64, 34, self._cancel_repair)
+        self._dock_confirm = button(detail, "确认修复", 236, 146, 101, 34, self._confirm_repair)
+        self._dock_confirm._optic.set(3, 0xffc4a6)
+        rule = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        rule.set_size_request(322, 1)
+        rule.get_style_context().add_class("tide-rule")
+        shell.put(rule, 17, 458)
+        self._system = text(shell, "", "tide-ink", 19, 473, 205)
+        self._dock_note = text(shell, "", "tide-low", 19, 495, 207)
+        self._dock_repair = button(shell, "一键修复", 234, 477, 104, 34, self._dock_repair_now,
+                                   icon("go-next-symbolic", "一键修复", True))
+
+        self._inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self._shell.add_named(self._inside, "settings")
+        bar = Gtk.Fixed()
+        handle(bar)
+        self._back = button(bar, "返回", 3, 6, 64, 32, self._back_home, icon("go-previous-symbolic", "返回"))
+        text(bar, "设置", "tide-note", 88, 13, 136)
+        text(bar, "巡线台", "tide-low", 296, 13, 50)
+        self._inside.pack_start(bar, False, False, 0)
+        self._message = Gtk.Label(label="正在读取本机状态…")
+        self._message.get_style_context().add_class("tide-note")
+        self._inside.pack_start(self._message, True, True, 0)
+        self._setup = Gtk.ScrolledWindow()
+        self._setup.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._body_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        self._body_box.set_margin_start(16)
+        self._body_box.set_margin_end(16)
+        self._setup.add(self._body_box)
+        self._inside.pack_start(self._setup, True, True, 0)
+        for child in (self._device_view, self._setup, self._looks, self._return, self._impact, self._log,
+                      self._dock_cancel, self._dock_confirm, self._detail, self._graph, self._message):
+            child.show_all()
+            child.set_no_show_all(True)
+        self._setup.hide()
+
+    def _pick_light(self, *_):
+        hosts = (self.report or {}).get("hosts", [])
+        if not hosts or self._repair_proc:
+            return
+        index = next((i for i, h in enumerate(hosts) if h["id"] == self._selected), -1)
+        event = Gtk.get_current_event()
+        if event and event.type == Gdk.EventType.BUTTON_RELEASE:
+            index = max(0, min(len(hosts)-1, int(event.x*len(hosts)/356)))
+        else:
+            index = (index+1) % len(hosts)
+        self._choose(hosts[index]["id"])
+        self._rows.get_vadjustment().set_value(max(0, index-2)*43)
+
+    def _choose(self, ident):
+        if self._repair_proc or self.active_tab:
+            return
+        self._selected = ident
+        self._result = ""
+        self.action_notice = None
+        self._prior_report = None
+        self._back_home()
+
+    def _history(self, *_):
+        self._history_open = True
+        self._update_ui()
+
+    def _record_check(self, report):
+        summary = report["summary"]
+        self._readings.insert(0, (max(0, summary["ok"]-summary["warnings"]), summary["total"], report.get("elapsed_ms", 0)))
+        self._readings = self._readings[:18]
+        hosts = report["hosts"]
+        selected = next((h for h in hosts if h["id"] == self._selected), None)
+        fault = next((h for h in hosts if h.get("action")), None) or next((h for h in hosts if not h["ok"]), None)
+        if hosts and (not selected or (selected.get("ok") and fault and fault["id"] not in self._known_issues)):
+            self._selected = (fault or hosts[0])["id"]
+        self._known_issues = {h["id"] for h in hosts if not h["ok"]}
+
+    def _draw_checks(self):
+        canvas = cairo.ImageSurface(cairo.FORMAT_ARGB32, 110, 21)
+        ctx = cairo.Context(canvas)
+        ctx.set_source_rgba(.65,.63,.60,.65)
+        ctx.set_line_width(1)
+        ctx.set_dash([1,3])
+        ctx.move_to(0,17.5)
+        ctx.line_to(107,17.5)
+        ctx.stroke()
+        ctx.set_dash([])
+        ctx.set_line_width(1.25)
+        for i, (passed,total,_) in enumerate(self._readings):
+            x,y = 106-6*i, 17-13*passed/max(total,1)
+            ctx.line_to(x, y)
+        ctx.stroke()
+        if self._readings:
+            ctx.arc(106,17-13*self._readings[0][0]/max(self._readings[0][1],1),1.5,0,math.tau)
+            ctx.fill()
+        self._graph.set_from_pixbuf(self._pixels(canvas))
+
+    @staticmethod
+    def _pixels(canvas):
+        stream = io.BytesIO()
+        canvas.write_to_png(stream)
+        decoder = GdkPixbuf.PixbufLoader.new_with_type("png")
+        decoder.write(stream.getvalue())
+        decoder.close()
+        return decoder.get_pixbuf()
+
+    def _aim(self, x: float, y: float) -> None:
+        # Bounded poses keep the idle frame cache useful after the pointer rests.
+        self._goal = (round(4 * max(-1, min(x, 1))), round(4 * max(-1, min(y, 1))))
+
+    def _track_pointer(self, _widget, event) -> bool:
+        image = self._pet_img or self._header_img
+        if image and self._anim_id is not None:
+            offset = image.translate_coordinates(self, 0, 0)
+            if offset:
+                x, y = self.get_position()
+                self._aim(2 * (event.x_root - x - offset[0]) / max(image.get_allocated_width(), 1) - 1,
+                          2 * (event.y_root - y - offset[1]) / max(image.get_allocated_height(), 1) - 1)
+        return False
+
+    def _leave_window(self, _widget, event) -> bool:
+        if event.detail != Gdk.NotifyType.INFERIOR:
+            self._aim(0, 0)
+        return False
+
     def _refresh_mascot_image(self) -> None:
         mood = self.current_mood()
         if self._pet_img is not None:
-            pb = render_mascot_pixbuf(118, mood, self.anim_phase, self.is_petted, self.is_blinking)
+            pb = render_mascot_pixbuf(118, mood, self.anim_phase, self.is_petted, self.is_blinking, self._gaze, self.poses)
             self._pet_img.set_from_pixbuf(pb)
         if self._header_img is not None:
-            pb = render_mascot_pixbuf(46, mood, self.anim_phase, self.is_petted, self.is_blinking)
+            pb = render_mascot_pixbuf(24, mood, self.anim_phase, self.is_petted, self.is_blinking,
+                                      self._gaze, self.poses, self.header_actor)
             self._header_img.set_from_pixbuf(pb)
 
-    def _on_anim_tick(self) -> bool:
-        if not self.get_visible():
-            return True
-        self.anim_phase += 0.22
-        self.blink_ticks += 1
-        if self.blink_ticks == 34:
-            self.is_blinking = True
-        elif self.blink_ticks >= 36:
+    def _motion_changed(self, *_args) -> None:
+        animate = self.get_mapped() and not self._iconified and self.get_settings().get_property("gtk-enable-animations")
+        if animate and self._anim_id is None:
+            self.get_style_context().add_class("wnk-feedback")
+            self._anim_id = GLib.timeout_add(110, self._on_anim_tick)
+        elif not animate and self._anim_id is not None:
+            self.get_style_context().remove_class("wnk-feedback")
+            GLib.source_remove(self._anim_id)
+            self._anim_id = None
+            self._gaze = self._goal = (0, 0)
             self.is_blinking = False
-            self.blink_ticks = 0
+            self.anim_phase = 0.0
+            self._refresh_mascot_image()
+
+    def _window_state_changed(self, _widget, event) -> bool:
+        iconified = bool(event.new_window_state & Gdk.WindowState.ICONIFIED)
+        if iconified != self._iconified:
+            self._iconified = iconified
+            self._visibility_changed()
+        return False
+
+    def _visibility_changed(self, *_args) -> None:
+        self._cancel_press()
+        if self._iconified or not self.get_mapped():
+            self._cancel_repair()
+            if self.active_tab:
+                self._back_home()
+        self._reschedule_poll()
+        self._motion_changed()
+        if self.get_mapped() and not self._iconified and time.monotonic() - self._last_success > 10:
+            self.trigger_refresh()
+
+    def _on_anim_tick(self) -> bool:
+        if self._gaze != self._goal:
+            self._gaze = tuple(round(a * .4 + b * .6) for a, b in zip(self._gaze, self._goal))
+        self.blink_ticks = (self.blink_ticks + 1) % 36
+        self.anim_phase = self.blink_ticks * math.tau / 36
+        self.is_blinking = self.blink_ticks >= 34
         self._refresh_mascot_image()
         return True
+
+    def poll_seconds(self) -> int:
+        return 30 if self.get_mapped() and not self._iconified else 120
 
     def _reschedule_poll(self) -> None:
         if self._poll_id is not None:
             GLib.source_remove(self._poll_id)
-        secs = 30 if self.get_visible() else 120
+        secs = self.poll_seconds()
         self._poll_id = GLib.timeout_add_seconds(secs, self._on_poll_tick)
 
     def _on_poll_tick(self) -> bool:
@@ -905,23 +1368,31 @@ class LinuxWardWindow(Gtk.Window):
         return True
 
     def toggle_mode(self) -> None:
+        self._release_panel()
+        self._cancel_repair()
+        self._looks_open = self._history_open = False
+        self.active_tab = 0
         self.is_pet_mode = not self.is_pet_mode
         self._save_prefs()
         self._rebuild_view()
         self._position_window(initial=False)
 
     def open_setup_tab(self) -> None:
-        self.active_tab = 1
         if self.is_pet_mode:
             self.toggle_mode()
-        else:
-            self._update_ui()
-        self.trigger_doctor_refresh()
+        self._open_inside("setup")
 
-    def _set_tab(self, idx: int) -> None:
-        self.active_tab = idx
-        if idx == 1 and self.doctor is None:
-            self.trigger_doctor_refresh()
+    def _back_home(self, *_args) -> None:
+        if self._repair_proc:
+            return
+        if self.active_tab:
+            self._release_panel()
+            self._shell.set_visible_child_name("home")
+            self._setup.hide()
+            self._settings.grab_focus()
+            self.action_notice = None
+        self._looks_open = self._history_open = False
+        self.active_tab = 0
         self._update_ui()
 
     def toggle_pin(self) -> None:
@@ -938,20 +1409,27 @@ class LinuxWardWindow(Gtk.Window):
             GLib.source_remove(self._pet_reset_id)
         self.is_petted = True
         mood = self.current_mood()
-        if mood == "happy":
+        summary = (self.report or {}).get("summary", {})
+        if (summary.get("presentation") or {}).get("unconfigured", 0) == summary.get("total"):
+            self.pet_bubble = "打开「设置」，完成本机配置。"
+        elif not self.report and not self.is_refreshing:
+            self.pet_bubble = "没有收到检查结果，点刷新再试一次。"
+        elif summary.get("offline") and mood != "alert":
+            self.pet_bubble = "有设备没有回应，稍后可以再刷新。"
+        elif mood == "happy":
             doc_sum = (self.doctor or {}).get("summary") or {}
             if doc_sum and not doc_sum.get("all_ready", True):
                 rem = int(doc_sum.get("total", 0)) - int(doc_sum.get("ready", 0))
-                self.pet_bubble = f"还有 {rem} 项环境待配置，点下方胶囊切到「环境与安装」喵～"
+                self.pet_bubble = f"还有 {rem} 项环境待配置，点「设置」查看。"
             else:
                 self.pet_bubble = HAPPY_LINES[self.happy_idx % len(HAPPY_LINES)]
                 self.happy_idx += 1
         elif mood == "warn":
             self.pet_bubble = "有一点小提醒喵，点下面看看～"
         elif mood == "alert":
-            self.pet_bubble = "喵呜！检测到告警，快点展开修好！"
+            self.pet_bubble = "有检查未通过，点开看原因。"
         else:
-            self.pet_bubble = "正在竖起耳朵听结界信号…"
+            self.pet_bubble = "还在等检查结果，稍等一下。"
         self._update_ui()
         self._pet_reset_id = GLib.timeout_add(3200, self._reset_pet)
 
@@ -962,39 +1440,74 @@ class LinuxWardWindow(Gtk.Window):
         self._update_ui()
         return False
 
+    def _register_refresh(self, button: Gtk.Button) -> None:
+        self._refresh_button = button
+        button.set_sensitive(not self.is_refreshing)
+        button.get_accessible().set_name("刷新本机状态")
+
     def trigger_refresh(self) -> None:
-        if self.is_refreshing:
+        if self.is_refreshing or self._repair_proc:
             return
         self.is_refreshing = True
+        if self._refresh_button is not None:
+            self._refresh_button.set_sensitive(False)
+            self._update_ui()
+        if not self.is_pet_mode and self._card_sub is not None:
+            self._card_sub.set_text("正在读取本机状态…")
+
+        def on_local(row):
+            if self.is_refreshing and (not self.report or self.report.get("partial")):
+                self.report = row
+                self._update_ui()
+            return False
 
         def worker():
             script = self.repo_dir / "bin" / "wnk-fleet-probe.py"
-            parsed = None
-            err = ""
+            final = partial = None
             try:
-                res = subprocess.run(
-                    [sys.executable, "-B", str(script), "--config", str(self.config_path)],
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                    stdin=subprocess.DEVNULL,
-                )
-                raw = (res.stdout or "").strip()
-                if raw:
-                    parsed = json.loads(raw)
-                else:
-                    err = (res.stderr or f"rc={res.returncode}").strip()
-            except Exception as exc:
-                err = str(exc)
+                with subprocess.Popen(
+                    [sys.executable, "-B", str(script), "--config", str(self.config_path), "--progress"]
+                    + ([] if self.preview else ["--dock"]),
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                    text=True, encoding="utf-8",
+                ) as proc:
+                    # Allow the per-device deadline to report one offline host first.
+                    watchdog = threading.Timer(22, proc.kill)
+                    watchdog.start()
+                    try:
+                        for line in proc.stdout:
+                            row = json.loads(line)
+                            summary = row["summary"]
+                            pending = summary.get("pending", 0)
+                            if (not row["hosts"] or len(row["hosts"]) + pending != summary["total"]
+                                    or bool(row.get("partial")) != (pending > 0) or final is not None):
+                                raise ValueError("invalid status frame")
+                            if pending:
+                                partial = row
+                                GLib.idle_add(on_local, row)
+                            else:
+                                final = row
+                        if proc.wait() != 0:
+                            final = None
+                    except Exception:
+                        proc.kill()
+                        raise
+                    finally:
+                        watchdog.cancel()
+            except (OSError, ValueError, AttributeError, KeyError, TypeError):
+                final = None
 
             def finish():
                 self.is_refreshing = False
-                if isinstance(parsed, dict):
-                    self.report = parsed
-                    now = time.strftime("%H:%M:%S")
-                    self.last_updated_text = f"{now} · 30s · {parsed.get('elapsed_ms', 0)}ms"
+                if self._refresh_button is not None:
+                    self._refresh_button.set_sensitive(True)
+                self.report = final or partial
+                if final:
+                    self._last_success = time.monotonic()
+                    self.last_updated_text = time.strftime("%H:%M:%S") + " 更新"
+                    self._record_check(final)
                 else:
-                    self.last_updated_text = f"巡检异常: {err or '输出不可读'}"
+                    self.last_updated_text = "部分设备未返回，保留本机结果" if partial else "未收到有效报告，请刷新"
                 self._update_ui()
                 return False
 
@@ -1006,6 +1519,8 @@ class LinuxWardWindow(Gtk.Window):
         if self.is_doctor_refreshing:
             return
         self.is_doctor_refreshing = True
+        if not self.is_pet_mode and self.active_tab == 1:
+            self._update_ui()
 
         def worker():
             script = self.repo_dir / "bin" / "wnk-env.py"
@@ -1020,15 +1535,18 @@ class LinuxWardWindow(Gtk.Window):
                         stdin=subprocess.DEVNULL,
                     )
                     raw = (res.stdout or "").strip()
-                    if raw:
+                    if raw and res.returncode == 0:
                         parsed = json.loads(raw)
             except Exception:
                 pass
 
             def finish():
                 self.is_doctor_refreshing = False
-                if isinstance(parsed, dict):
-                    self.doctor = parsed
+                valid = (isinstance(parsed, dict) and isinstance(parsed.get("summary"), dict)
+                         and isinstance(parsed.get("items"), list) and parsed["items"]
+                         and all(isinstance(item, dict) for item in parsed["items"])
+                         and parsed["summary"].get("total") == len(parsed["items"]))
+                self.doctor = parsed if valid else None
                 self._update_ui()
                 return False
 
@@ -1103,27 +1621,278 @@ class LinuxWardWindow(Gtk.Window):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def open_web_setup_wizard(self) -> None:
-        ui_script = self.repo_dir / "bin" / "wnk-ui.py"
-        if not ui_script.is_file():
-            self.action_is_error = True
-            self.action_notice = "未找到 bin/wnk-ui.py"
+    def _release_panel(self):
+        child, self._owner = self._owner, None
+        if self._panel_deadline:
+            GLib.source_remove(self._panel_deadline)
+            self._panel_deadline = None
+        if child and child.stdin:
+            try:
+                child.stdin.close()
+            except OSError:
+                pass
+        if self._browser is not None:
+            view, self._browser = self._browser, None
+            view.stop_loading()
+            view.destroy()
+
+    def _panel_failed(self, child, message="本机面板未能载入，请返回后重试。"):
+        if self.active_tab and self._owner is child:
+            self._release_panel()
+            self.action_notice = message
+            self._message.hide()
+            self._setup.show()
             self._update_ui()
+        return False
+
+    def _open_inside(self, section):
+        if self.is_pet_mode or self.active_tab or self._repair_proc:
             return
+        self.active_tab = 1
+        self._looks_open = self._history_open = False
+        self._shell.set_visible_child_name("settings")
+        self._setup.hide()
+        self._message.show()
+        self._back.grab_focus()
         try:
-            subprocess.Popen(
-                [sys.executable, "-B", str(ui_script), "--app", "--open-setup", "--config", str(self.config_path)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            self.action_is_error = False
-            self.action_notice = "已打开本地配置向导（VPS 节点仅存本机 0600，不进 Git）"
-        except Exception as exc:
-            self.action_is_error = True
-            self.action_notice = f"打开向导失败: {exc}"
-        self._update_ui()
+            gi.require_version("WebKit2", "4.1")
+            from gi.repository import WebKit2
+        except (ValueError, ImportError):
+            self._panel_failed(None, "未安装 WebKitGTK 4.1，当前仅显示本机组件。")
+            return
+        args = [sys.executable, "-B", str(self.repo_dir / "bin/wnk-ui.py"),
+                "--embedded", "--config", str(self.config_path)]
+        if self.preview:
+            args.extend(["--state-dir", str(self.prefs_path.parent / "recovery")])
+        try:
+            child = self._owner = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                    stderr=subprocess.DEVNULL)
+        except OSError:
+            self._panel_failed(None)
+            return
+
+        def expire():
+            self._panel_deadline = None
+            return self._panel_failed(child)
+
+        def watch():
+            try:
+                with child.stdout as stream:
+                    line = stream.readline(90).rstrip(b"\r\n")
+                reply = re.fullmatch(rb"WNK-EMBED/1 ([1-9][0-9]*) ([1-9][0-9]{0,4})", line)
+                if reply and int(reply[1]) == child.pid and int(reply[2]) <= 65535:
+                    GLib.idle_add(self._mount_panel, child, WebKit2, int(reply[2]), section)
+                else:
+                    GLib.idle_add(self._panel_failed, child)
+            except OSError:
+                GLib.idle_add(self._panel_failed, child)
+            child.wait()
+            GLib.idle_add(self._panel_failed, child)
+
+        self._panel_deadline = GLib.timeout_add_seconds(18, expire)
+        threading.Thread(target=watch, daemon=True).start()
+
+    def _mount_panel(self, child, WebKit2, port, section):
+        if child is not self._owner or child.poll() is not None:
+            return False
+        url = f"http://127.0.0.1:{port}/?panel=1&role={self.header_actor}#{section}"
+
+        def policy(view, decision, kind):
+            if kind == WebKit2.PolicyDecisionType.RESPONSE:
+                return False
+            if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION and child is self._owner:
+                if decision.get_navigation_action().get_request().get_uri() == url:
+                    return False
+            decision.ignore()
+            return True
+
+        def loaded(view, event):
+            if child is self._owner and event == WebKit2.LoadEvent.FINISHED and self._panel_deadline:
+                GLib.source_remove(self._panel_deadline)
+                self._panel_deadline = None
+
+        def failed(*_):
+            GLib.idle_add(self._panel_failed, child)
+            return True
+
+        try:
+            context = WebKit2.WebContext.new_ephemeral()
+            context.connect("download-started", lambda _, item: item.cancel())
+            view = self._browser = WebKit2.WebView.new_with_context(context)
+            prefs = view.get_settings()
+            prefs.set_enable_developer_extras(False)
+            prefs.set_allow_file_access_from_file_urls(False)
+            prefs.set_javascript_can_open_windows_automatically(False)
+            view.connect("decide-policy", policy)
+            view.connect("permission-request", lambda _, request: (request.deny(), True)[1])
+            view.connect("context-menu", lambda *_: True)
+            view.connect("load-failed", failed)
+            view.connect("web-process-terminated", failed)
+            view.connect("load-changed", loaded)
+            view.set_background_color(Gdk.RGBA(.125, .133, .133, 1))
+            self._inside.pack_start(view, True, True, 0)
+            self._message.hide()
+            view.show()
+            view.load_uri(url)
+        except (GLib.Error, AttributeError, TypeError, RuntimeError):
+            self._panel_failed(child)
+        return False
+
+    @staticmethod
+    def _signal(host):
+        if not host.get("reachable"):
+            return 4
+        if (host.get("presentation") or {}).get("local") == "unconfigured":
+            return 0
+        return 3 if not host.get("ok") else 2 if host.get("status") == "warn" else 1
+
+    def _device_row(self, host, picked):
+        value = self._signal(host)
+        status = ("未配置", "正常", "留意", "故障", "离线")[value]
+        access = "本机" if host.get("local") else {"paired": "已配对", "changed": "待核对"}.get(host.get("access"), "只读")
+        took = host.get("elapsed_ms") or 0
+        delay = "—" if not host.get("reachable") else f"{took} ms" if took < 1000 else f"{took/1000:.2f} s"
+        row = Gtk.Box(spacing=9)
+        row.set_size_request(324, 41)
+        if picked:
+            row.get_style_context().add_class("tide-fault-row" if value == 3 else "tide-selected")
+        # Do not depend on a particular desktop theme shipping laptop icons.
+        canvas = cairo.ImageSurface(cairo.FORMAT_ARGB32, 14, 14)
+        ctx = cairo.Context(canvas)
+        ctx.set_source_rgb(*((1., .63, .47) if value == 3 else (.57, .85, .78)
+                             if picked and value == 1 else (.69, .73, .71)))
+        ctx.set_line_width(1)
+        ctx.set_line_join(cairo.LINE_JOIN_ROUND)
+        if host.get("platform") == "linux":
+            for y in (1.5, 8.5):
+                ctx.rectangle(.5, y, 13, 4)
+                ctx.move_to(2, y+2)
+                ctx.line_to(4, y+2)
+        elif host.get("local"):
+            ctx.rectangle(.5, 1.5, 13, 9)
+            ctx.move_to(7, 10.5)
+            ctx.line_to(7, 12.5)
+            ctx.move_to(4, 12.5)
+            ctx.line_to(10, 12.5)
+        else:
+            ctx.rectangle(1.5, 1.5, 11, 9)
+            ctx.move_to(1.5, 10.5)
+            ctx.line_to(.5, 12.5)
+            ctx.line_to(13.5, 12.5)
+            ctx.line_to(12.5, 10.5)
+        ctx.stroke()
+
+        device = Gtk.Image.new_from_pixbuf(self._pixels(canvas))
+        device.set_margin_start(10)
+        row.pack_start(device, False, False, 0)
+        name = Gtk.Label(label=host["name"], xalign=0.)
+        name.set_ellipsize(Pango.EllipsizeMode.END)
+        name.set_max_width_chars(13)
+        name.get_style_context().add_class("tide-ink" if picked else "tide-note")
+        row.pack_start(name, False, False, 0)
+        badge = Gtk.Label(label=access)
+        badge.get_style_context().add_class("tide-low")
+        row.pack_start(badge, False, False, 0)
+        signal = Gtk.Label(label=status)
+        signal.set_margin_end(10)
+        signal.get_style_context().add_class("tide-alert" if value == 3 else "tide-warn" if value == 2 else
+                                             "tide-ok" if picked and value == 1 else "tide-note")
+        row.pack_end(signal, False, False, 0)
+        time_label = Gtk.Label(label=delay, xalign=1.)
+        time_label.get_style_context().add_class("tide-low")
+        row.pack_end(time_label, False, False, 8)
+        title = f"{host['name']} · {access} · {status}"
+        return self._key(title, 324, 43, lambda _: self._choose(host["id"]), row)
+
+    def _sync_tide(self):
+        if self.active_tab:
+            if self._setup.get_visible():
+                for old in self._body_box.get_children():
+                    old.destroy()
+                self._populate_setup_tab(self._body_box)
+                self._body_box.show_all()
+            return
+        report = self.report or {}
+        hosts = report.get("hosts", [])
+        summary = report.get("summary", {})
+        complete = bool(hosts and not report.get("partial"))
+        passed = max(0, summary.get("ok", 0) - summary.get("warnings", 0))
+        alert = complete and passed < len(hosts)
+        current = next((h for h in hosts if h["id"] == self._selected), hosts[0] if hosts else None)
+        busy = self._repair_proc is not None
+        ready = self._repair_phase == "ready"
+        can_repair = any(self._eligible(h) for h in hosts)
+        tint = (0x87c8d2, 0x9ddacc, 0x9ec8ef, 0xecd09e, 0xcbbee9)[self.header_actor]
+        for i in range(len(ACTORS)):
+            self._shell.get_style_context().remove_class(f"sea-{i}")
+        self._shell.get_style_context().add_class(f"sea-{self.header_actor}")
+        self._avatar_key.set_tooltip_text(ACTORS[self.header_actor] + " · 外观")
+        self._card_sub.set_text(f"{len(hosts)} 台设备 · {self.last_updated_text}" if complete else
+                                f"{len(hosts)} 台已返回" if hosts else "正在读取本机状态…" if self.is_refreshing else "请重新连接")
+        self._headline.set_text("正在连接" if self.is_refreshing else "检查未完成" if not complete else
+                                f"{len(hosts)-passed} 台需处理" if alert else "全部正常")
+        self._coast._optic.coast(bytes(map(self._signal, hosts)), hosts.index(current) if current else -1, tint)
+        self._coast.set_tooltip_text(f"{passed} / {len(hosts)} 台检查通过 · 点选设备" if complete else "等待结果")
+        self._coast.set_sensitive(bool(hosts) and not busy)
+        self._dock_connect.set_sensitive(not self.is_refreshing and not busy)
+        for key in (self._dock_looks, self._avatar_key, self._settings, self._add):
+            key.set_sensitive(not busy)
+        self._dock_repair.set_sensitive(can_repair)
+        self._dock_repair.set_tooltip_text("预检并修复选中的设备" if can_repair else
+                                            "离线、只读或需人工检查的设备不可自动修复" if alert else "当前无需修复")
+        lead = not busy and not can_repair and not self.is_refreshing
+        self._dock_connect._optic.set(3 if lead else 2, tint if lead else 0xffffff)
+        self._dock_repair._optic.set(3 if can_repair else 2, 0xffc4a6 if can_repair else 0xffffff)
+
+        if self._prior_report is not self.report or len(self._devices.get_children()) != len(hosts):
+            self._prior_report = self.report
+            for old in self._devices.get_children():
+                old.destroy()
+            for host in hosts:
+                self._devices.pack_start(self._device_row(host, current is host), False, False, 0)
+            self._devices.show_all()
+        if current:
+            os_name = {"windows": "Windows", "win32": "Windows", "darwin": "Mac", "linux": "Linux"}.get(
+                current.get("platform"), "设备")
+            self._system.set_text(current["name"] + " · " + os_name)
+            note = ("未连接，请检查设备状态" if not current.get("reachable") else
+                    "请在设置中完成本机配置" if self._signal(current) == 0 else
+                    "检查通过，无需修复" if self._signal(current) == 1 else current.get("note") or "需要本机检查")
+        else:
+            self._system.set_text("本机")
+            note = "正在连接设备…" if self.is_refreshing else "检查未完成，请重新连接"
+        if not complete and not self.is_refreshing:
+            note = self.last_updated_text
+        self._dock_note.set_text(self._result or self.action_notice or self.pet_bubble or note)
+        self._dock_note.set_tooltip_text(self._dock_note.get_text())
+        color = self._dock_note.get_style_context()
+        (color.add_class if current and not current.get("ok") else color.remove_class)("tide-alert")
+        self._graph.set_visible(self._history_open)
+        if self._history_open:
+            self._draw_checks()
+        if self._looks_open:
+            for i, key in enumerate(self._looks.get_children()):
+                key._optic.set(3 if i == self.header_actor else 2, 0x343b38 if i == self.header_actor else 0xffffff)
+        detail = bool(busy or self._history_open or self._looks_open)
+        self._device_view.set_visible(not detail)
+        self._detail.set_visible(detail)
+        self._caption.set_text("确认修复" if ready else "修复设备" if busy else "外观" if self._looks_open else "最近检查")
+        self._looks.set_visible(self._looks_open)
+        self._return.set_visible(not busy)
+        self._impact.set_visible(busy)
+        self._impact.set_text(self._result if busy else "")
+        self._log.set_visible(self._history_open)
+        self._dock_confirm.set_visible(ready)
+        self._dock_cancel.set_visible(busy and self._repair_phase != "sent")
+        if self._history_open:
+            for old in self._past.get_children():
+                old.destroy()
+            for i, (ok,total,ms) in enumerate(self._readings):
+                title = f"前 {i} 次" if i else "本次检查"
+                row = Gtk.Label(label=f"{title}    {ok} / {total} 台通过    ·    {ms} ms", xalign=0)
+                row.get_style_context().add_class("tide-note")
+                self._past.add(row)
+            self._past.show_all()
 
     def _update_ui(self) -> None:
         mood = self.current_mood()
@@ -1151,142 +1920,34 @@ class LinuxWardWindow(Gtk.Window):
 
         self._refresh_mascot_image()
 
-        if self._card_title is not None:
-            prefix = "结界全绿 · " if mood == "happy" else ("结界警戒 · " if mood == "alert" else "结界巡检 · ")
-            self._card_title.set_text(prefix + badge)
-        if self._card_sub is not None:
-            self._card_sub.set_text(self.last_updated_text)
-
-        if self._tab_mon_btn is not None and self._tab_setup_btn is not None:
-            self._tab_mon_btn.set_label(f"状态监控 · {badge}")
-            doc_sum = (self.doctor or {}).get("summary")
-            doc_tag = f"{doc_sum.get('ready', 0)}/{doc_sum.get('total', 0)}" if doc_sum else "检测中"
-            self._tab_setup_btn.set_label(f"环境与安装 · {doc_tag}")
-            for idx, btn in ((0, self._tab_mon_btn), (1, self._tab_setup_btn)):
-                sc = btn.get_style_context()
-                if self.active_tab == idx:
-                    sc.add_class("wnk-tab-active")
-                else:
-                    sc.remove_class("wnk-tab-active")
-
-        if self._notice_box is not None and self._notice_lbl is not None:
-            if self.action_notice:
-                self._notice_lbl.set_text(self.action_notice)
-                sc = self._notice_box.get_style_context()
-                sc.remove_class("wnk-notice-ok")
-                sc.remove_class("wnk-notice-err")
-                sc.add_class("wnk-notice-err" if self.action_is_error else "wnk-notice-ok")
-                self._notice_box.show_all()
-            else:
-                self._notice_box.hide()
-
-        if self._card_bubble_lbl is not None:
-            if self.pet_bubble:
-                self._card_bubble_lbl.set_text("🐾 " + self.pet_bubble)
-                self._card_bubble_lbl.show()
-            else:
-                self._card_bubble_lbl.hide()
-
-        if self._body_box is not None:
-            for ch in list(self._body_box.get_children()):
-                self._body_box.remove(ch)
-            if self.active_tab == 0:
-                self._populate_hosts_tab(self._body_box)
-            else:
-                self._populate_setup_tab(self._body_box)
-            self._body_box.show_all()
+        self._sync_tide()
 
     def _make_chip(self, text: str, kind: str) -> Gtk.Label:
         lbl = Gtk.Label(label=text)
+        lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl.set_max_width_chars(17)
+        lbl.set_tooltip_text(text)
         lbl.get_style_context().add_class(f"wnk-chip-{kind}")
         return lbl
 
-    def _populate_hosts_tab(self, parent: Gtk.Box) -> None:
-        hosts = (self.report or {}).get("hosts") or []
-        if not hosts:
-            lbl = Gtk.Label(label="正在并发巡检网络结界…")
-            lbl.get_style_context().add_class("wnk-sub")
-            lbl.set_margin_top(26)
-            parent.pack_start(lbl, False, False, 0)
-            return
-
-        for h in hosts:
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-            card.get_style_context().add_class("wnk-host-card")
-            if not h.get("ok"):
-                card.get_style_context().add_class("wnk-host-card-err")
-
-            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            dot = "🟢" if h.get("ok") else ("🟠" if h.get("status") == "warn" else "🔴")
-            nm = Gtk.Label(label=f"{dot} {h.get('name', h.get('id'))}", xalign=0.0)
-            nm.get_style_context().add_class("wnk-host-name")
-            plat = Gtk.Label(label=str(h.get("platform", "")), xalign=0.0)
-            plat.get_style_context().add_class("wnk-host-meta")
-            top.pack_start(nm, False, False, 0)
-            top.pack_start(plat, False, False, 0)
-
-            if h.get("reachable") and h.get("controller_ok"):
-                rtxt = f"{h.get('pinned_now') or '?'} ({h.get('alive_nodes', 0)})"
-                rkind = "ok" if h.get("pinned_ok") else "err"
-            else:
-                rtxt = "代理异常" if h.get("reachable") else "离线"
-                rkind = "err"
-            top.pack_end(self._make_chip(rtxt, rkind), False, False, 0)
-            card.pack_start(top, False, False, 0)
-
-            chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-            chips.pack_start(
-                self._make_chip(
-                    f":{h.get('port', 7897)} {'UP' if h.get('listening') else 'DOWN'}",
-                    "ok" if h.get("listening") else "err",
-                ),
-                False,
-                False,
-                0,
-            )
-            chips.pack_start(
-                self._make_chip(
-                    "防漏锁死" if h.get("fail_closed_groups") else "回退风险",
-                    "ok" if h.get("fail_closed_groups") else "err",
-                ),
-                False,
-                False,
-                0,
-            )
-            rk, rs = str(h.get("router_kind", "none")), str(h.get("router_state", "unchecked"))
-            r_lbl = "系统代理" if (rk == "none" and rs == "not-configured") else f"{rk}: {rs}"
-            r_cls = "ok" if rs == "active" else ("muted" if rs == "not-configured" else "warn")
-            chips.pack_start(self._make_chip(r_lbl, r_cls), False, False, 0)
-            card.pack_start(chips, False, False, 0)
-
-            meta = Gtk.Label(
-                label=(
-                    f"TS {'EXIT!' if h.get('tailscale_exit') else h.get('tailscale_source', 'cli')}"
-                    f" · 远控直连 {'✓' if h.get('remote_bypass_ok') else '✗'}"
-                    f" · IPv6 {'关' if h.get('ipv6_off') else '开'}"
-                    f" · {h.get('elapsed_ms', 0)}ms"
-                ),
-                xalign=0.0,
-            )
-            meta.get_style_context().add_class("wnk-host-meta")
-            card.pack_start(meta, False, False, 0)
-
-            for iss in (h.get("issues") or [])[:3]:
-                il = Gtk.Label(label=f"• {iss}", xalign=0.0)
-                il.set_line_wrap(True)
-                il.get_style_context().add_class("wnk-issue")
-                card.pack_start(il, False, False, 0)
-
-            parent.pack_start(card, False, False, 0)
-
     def _populate_setup_tab(self, parent: Gtk.Box) -> None:
         doc_sum = (self.doctor or {}).get("summary")
+        if self.action_notice:
+            notice = Gtk.Label(label=self.action_notice, xalign=0)
+            notice.set_line_wrap(True)
+            notice.set_max_width_chars(26)
+            parent.add(notice)
+        options=Gtk.Box(spacing=4)
+        options.add(self._key("取消置顶" if self.is_pinned else "窗口置顶", 78, 29,
+                              lambda *_: (self.toggle_pin(), self._update_ui())))
+        options.add(self._key("退出", 52, 29,lambda *_:Gtk.main_quit()))
+        parent.pack_end(options,False,False,0)
         top_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         top_card.get_style_context().add_class("wnk-host-card")
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         t1 = Gtk.Label(
             label=(
-                "正在检查本机组件…"
+                ("正在检查本机组件…" if self.is_doctor_refreshing else "环境检查未完成")
                 if not doc_sum
                 else (
                     f"本机环境已全部就绪 ({doc_sum.get('ready')}/{doc_sum.get('total')})"
@@ -1297,22 +1958,17 @@ class LinuxWardWindow(Gtk.Window):
             xalign=0.0,
         )
         t1.get_style_context().add_class("wnk-host-name")
-        t2 = Gtk.Label(label="官方源一键安装；VPS 仅存本机 0600，不进 Git", xalign=0.0)
+        t2 = Gtk.Label(label="设置只保存至本机。", xalign=0.0)
         t2.get_style_context().add_class("wnk-host-meta")
         left.pack_start(t1, False, False, 0)
         left.pack_start(t2, False, False, 0)
         top_card.pack_start(left, True, True, 0)
 
-        vps_btn = Gtk.Button(label="填写 VPS")
-        vps_btn.get_style_context().add_class("wnk-action-primary")
-        vps_btn.set_valign(Gtk.Align.CENTER)
-        vps_btn.connect("clicked", lambda *_: self.open_web_setup_wizard())
-        top_card.pack_end(vps_btn, False, False, 0)
         parent.pack_start(top_card, False, False, 0)
 
         items = (self.doctor or {}).get("items") or []
         if not items:
-            lbl = Gtk.Label(label="正在扫描 Tailscale / mihomo / 路由器 / VPS 节点…")
+            lbl = Gtk.Label(label="正在读取组件状态…" if self.is_doctor_refreshing else "未收到环境报告，点右上方刷新重试。")
             lbl.get_style_context().add_class("wnk-sub")
             lbl.set_margin_top(16)
             parent.pack_start(lbl, False, False, 0)
@@ -1328,7 +1984,9 @@ class LinuxWardWindow(Gtk.Window):
             nm.get_style_context().add_class("wnk-host-name")
             det = Gtk.Label(label=str(item.get("detail", "")), xalign=0.0)
             det.set_line_wrap(True)
-            det.set_max_width_chars(30)
+            det.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            nm.set_ellipsize(Pango.EllipsizeMode.END)
+            det.set_max_width_chars(18)
             det.get_style_context().add_class("wnk-host-meta")
             info.pack_start(nm, False, False, 0)
             info.pack_start(det, False, False, 0)
@@ -1337,14 +1995,9 @@ class LinuxWardWindow(Gtk.Window):
             item_id = item.get("id")
             plan = item.get("install_plan") or {}
             if item_id == "vps_nodes":
-                b = Gtk.Button(label="修改 VPS" if item.get("ready") else "填写 VPS")
-                b.get_style_context().add_class("wnk-action-secondary" if item.get("ready") else "wnk-action-primary")
-                b.set_valign(Gtk.Align.CENTER)
-                b.connect("clicked", lambda *_: self.open_web_setup_wizard())
-                row.pack_end(b, False, False, 0)
+                row.pack_end(Gtk.Label(label="已就绪" if item.get("ready") else "待配置"), False, False, 0)
             elif item_id == "verify_gate":
-                b = Gtk.Button(label="重新检测")
-                b.get_style_context().add_class("wnk-action-secondary")
+                b = self._key("重新检测",76,28,lambda *_: None)
                 b.set_valign(Gtk.Align.CENTER)
                 b.connect("clicked", lambda *_: (self.trigger_refresh(), self.trigger_doctor_refresh()))
                 row.pack_end(b, False, False, 0)
@@ -1355,8 +2008,7 @@ class LinuxWardWindow(Gtk.Window):
             elif plan:
                 busy = self.installing_comp == item.get("component")
                 lbl = "安装中…" if busy else ("一键安装" if plan.get("auto_supported") else ("官方下载" if plan.get("url") else "复制命令"))
-                b = Gtk.Button(label=lbl)
-                b.get_style_context().add_class("wnk-action-primary")
+                b = self._key(lbl,76,28,lambda *_: None,material=1)
                 b.set_sensitive(self.installing_comp is None)
                 b.set_valign(Gtk.Align.CENTER)
                 b.connect("clicked", lambda *_args, it=item: self.install_component(it))
@@ -1374,7 +2026,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default=os.environ.get("WNK_CONFIG") or str(DEFAULT_CONFIG))
     ap.add_argument("--repo", default=os.environ.get("WNK_REPO_DIR") or str(REPO_ROOT))
     ap.add_argument("--lock", default=str(DEFAULT_LOCK))
+    ap.add_argument("--side-by-side", action="store_true", help="Use this installation's own profile; no autostart")
     args = ap.parse_args(argv)
+
+    prefs = DEFAULT_PREFS
+    if args.side_by_side:
+        args.repo = str(REPO_ROOT)
+        folder = REPO_ROOT / "app" / "Profile"
+        folder.parent.mkdir(mode=0o700, exist_ok=True)
+        folder.mkdir(mode=0o700, exist_ok=True)
+        args.config = str(folder / "machine.json")
+        os.environ["WNK_FLEET"] = str(folder / "fleet.json")
+        os.environ["WNK_CONFIG"] = args.config
+        os.environ["WNK_REPO_DIR"] = args.repo
+        args.lock = str(folder / "window.lock")
+        prefs = folder / "preferences.json"
 
     lock_fp = acquire_single_instance(Path(args.lock).expanduser())
     if lock_fp is None:
@@ -1393,12 +2059,13 @@ def main(argv: list[str] | None = None) -> int:
     win = LinuxWardWindow(
         repo_dir=Path(args.repo).expanduser().resolve(),
         config_path=Path(args.config).expanduser(),
-        prefs_path=DEFAULT_PREFS,
+        prefs_path=prefs, preview=args.side_by_side,
     )
     win.show_all()
     try:
         Gtk.main()
     finally:
+        win._release_panel()
         try:
             lock_fp.close()
         except Exception:
